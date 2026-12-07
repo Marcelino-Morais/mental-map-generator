@@ -88,6 +88,7 @@ let selected = root.id;
 let indexed;
 let drawing;
 let zoom = 1;
+let mousePoint;
 let busy = false;
 let editedThisFocus = false;
 let storageAvailable = true;
@@ -214,14 +215,25 @@ function applyZoom() {
   $('zoom-value').textContent = Math.round(zoom * 100) + '%';
 }
 
-function setZoom(value) {
+function setZoom(value, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+  const next = Math.min(2, Math.max(.015, value));
+  if (next === zoom) return;
   const sheet = diagram.firstElementChild;
-  const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - sheet.offsetLeft) / zoom;
-  const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - sheet.offsetTop) / zoom;
-  zoom = Math.min(2, Math.max(.015, value));
+  const mapX = (viewport.scrollLeft + x - sheet.offsetLeft) / zoom;
+  const mapY = (viewport.scrollTop + y - sheet.offsetTop) / zoom;
+  zoom = next;
   applyZoom();
-  viewport.scrollLeft = sheet.offsetLeft + centerX * zoom - viewport.clientWidth / 2;
-  viewport.scrollTop = sheet.offsetTop + centerY * zoom - viewport.clientHeight / 2;
+  viewport.scrollLeft = sheet.offsetLeft + mapX * zoom - x;
+  viewport.scrollTop = sheet.offsetTop + mapY * zoom - y;
+}
+
+function zoomAtPointer(value, { clientX, clientY }) {
+  const { left, top } = viewport.getBoundingClientRect();
+  setZoom(value, clientX - left, clientY - top);
+}
+
+function zoomStep(direction) {
+  return direction > 0 ? Math.max(zoom * 1.2, zoom + .03) : zoom / 1.2;
 }
 
 function centerSelection() {
@@ -502,8 +514,36 @@ document.addEventListener('keydown', event => {
     history(after, before);
   }
 });
-$('zoom-in').addEventListener('click', () => setZoom(Math.max(zoom * 1.2, zoom + .03)));
-$('zoom-out').addEventListener('click', () => setZoom(zoom / 1.2));
+$('zoom-in').addEventListener('click', () => setZoom(zoomStep(1)));
+$('zoom-out').addEventListener('click', () => setZoom(zoomStep(-1)));
+
+viewport.addEventListener('wheel', event => {
+  if (busy || !event.ctrlKey || !event.deltaY) return;
+  event.preventDefault();
+  const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+    event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.clientHeight : 1;
+  const distance = Math.min(240, Math.max(-240, event.deltaY * unit));
+  zoomAtPointer(zoom * Math.exp(-distance / 600), event);
+}, { passive: false });
+
+document.addEventListener('pointermove', event => {
+  if (event.pointerType === 'mouse') mousePoint = { clientX: event.clientX, clientY: event.clientY };
+});
+document.addEventListener('pointerout', event => {
+  if (event.pointerType === 'mouse' && !event.relatedTarget) mousePoint = undefined;
+});
+window.addEventListener('blur', () => { mousePoint = undefined; });
+
+document.addEventListener('keydown', event => {
+  if (busy || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || !mousePoint) return;
+  const increase = event.key === '+' || event.key === '=' || event.code === 'NumpadAdd';
+  const decrease = event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract';
+  if ((!increase && !decrease) ||
+      !viewport.contains(document.elementFromPoint(mousePoint.clientX, mousePoint.clientY))) return;
+  event.preventDefault();
+  zoomAtPointer(zoomStep(increase ? 1 : -1), mousePoint);
+});
+
 fullscreen.addEventListener('click', toggleFullscreen);
 document.addEventListener('fullscreenchange', renderFullscreen);
 document.addEventListener('keydown', event => {
