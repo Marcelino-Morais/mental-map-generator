@@ -2,6 +2,8 @@
 
 Editor de mapas mentais em português, feito para funcionar no GitHub Pages. Os arquivos são lidos no navegador e um rascunho fica no armazenamento local do dispositivo.
 
+[Abra o Clareia no GitHub Pages](https://marcelino-morais.github.io/mental-map-generator/).
+
 ## Como usar
 
 - **Gerar de arquivo** extrai tópicos de PDFs com texto selecionável, documentos DOCX, TXT e Markdown. O Clareia aproveita títulos e listas quando disponíveis, e seleciona trechos e termos recorrentes em textos corridos. O processamento é local e funciona sem conta ou chave de API. PDFs digitalizados precisam passar por OCR antes da importação.
@@ -22,6 +24,9 @@ O workflow do GitHub Actions publica o resultado de **npm run build** no GitHub 
 
 ## Referências de produto
 
+- [Xmind — gerar um mapa editável a partir de documentos](https://xmind.com/user-guide/create-with-ai/web)
+- [Mapify — usar vários arquivos e exportar o mapa em PDF](https://mapify.so/ask-anything)
+- [MindMeister — edição, histórico e navegação no mapa](https://support.mindmeister.com/hc/en-us/articles/360017553199-Explore-the-Map-Editor)
 - [GitMind — importar arquivos e gerar mapas mentais](https://gitmind.com/document-to-mindmap)
 - [MindMeister — atalhos de edição](https://support.mindmeister.com/hc/en-us/articles/360017398960-Use-Keyboard-Shortcuts)
 - [Markmap — hierarquia baseada em Markdown](https://markmap.js.org/docs/introduction)

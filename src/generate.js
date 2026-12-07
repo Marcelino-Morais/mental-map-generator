@@ -109,7 +109,8 @@ function clusterTopics(lines) {
     for (const index of members) {
       if (chosen.includes(lines[index])) unused.delete(index);
     }
-    clusters.push(topic(word[0].toUpperCase() + word.slice(1), chosen.map(line => topic(shorten(line, 150)))));
+    const label = shorten(word[0].toUpperCase() + word.slice(1), 110);
+    clusters.push(topic(label, chosen.map(line => topic(shorten(line, 150)))));
   }
   const other = rankTopics([...unused].map(index => lines[index]), clusters.length ? 4 : 8)
     .map(line => topic(shorten(line, 150)));
