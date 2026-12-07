@@ -67,6 +67,7 @@ const fullscreen = $('fullscreen');
 const stylePanel = $('map-styles');
 const viewport = $('viewport');
 const diagram = $('diagram');
+const dragPreview = $('drag-preview');
 const context = document.createElement('canvas').getContext('2d');
 let root = example();
 let mapStyle = DEFAULT_STYLE;
@@ -89,6 +90,9 @@ let indexed;
 let drawing;
 let zoom = 1;
 let mousePoint;
+let gesture;
+let dragFrame;
+let panSpace = { left: 0, right: 0, top: 0, bottom: 0 };
 let busy = false;
 let editedThisFocus = false;
 let storageAvailable = true;
@@ -153,6 +157,7 @@ function svg(tag, attributes = {}) {
 }
 
 function renderDiagram() {
+  endGesture();
   drawing = layout(root, context, mapStyle);
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
@@ -191,6 +196,7 @@ function renderDiagram() {
     if (entry.image) {
       const image = document.createElement('img');
       image.alt = '';
+      image.draggable = false;
       image.src = entry.image.src;
       image.decoding = 'async';
       image.style.width = entry.image.width + 'px';
@@ -206,11 +212,11 @@ function renderDiagram() {
 function applyZoom() {
   const width = Math.max(viewport.clientWidth, Math.ceil(drawing.width * zoom));
   const height = Math.max(viewport.clientHeight, Math.ceil(drawing.height * zoom));
-  diagram.style.width = width + 'px';
-  diagram.style.height = height + 'px';
+  diagram.style.width = width + panSpace.left + panSpace.right + 'px';
+  diagram.style.height = height + panSpace.top + panSpace.bottom + 'px';
   const { style } = diagram.firstElementChild;
-  style.left = (width - drawing.width * zoom) / 2 + 'px';
-  style.top = (height - drawing.height * zoom) / 2 + 'px';
+  style.left = (width - drawing.width * zoom) / 2 + panSpace.left + 'px';
+  style.top = (height - drawing.height * zoom) / 2 + panSpace.top + 'px';
   style.transform = 'scale(' + zoom + ')';
   $('zoom-value').textContent = Math.round(zoom * 100) + '%';
 }
@@ -243,6 +249,8 @@ function centerSelection() {
 }
 
 function resetZoom() {
+  panSpace = { left: 0, right: 0, top: 0, bottom: 0 };
+  applyZoom();
   const ideal = Math.min(1, (viewport.clientWidth - 16) / drawing.width, (viewport.clientHeight - 37) / drawing.height);
   setZoom(Math.max(.72, ideal));
   centerSelection();
@@ -287,6 +295,27 @@ function focusNode() {
   node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+function branchLimits(node) {
+  const descendants = indexTree(node);
+  const height = Math.max(...[...descendants.values()].map(entry => entry.depth));
+  return { descendants, height };
+}
+
+function acceptsBranch(entry, { descendants, height }) {
+  return !descendants.has(entry.node.id) && entry.depth + height < MAX_DEPTH;
+}
+
+function moveBranch({ node, parent }, destination, index = destination.children.length) {
+  const from = parent.children.indexOf(node);
+  if (parent === destination && from < index) index--;
+  if (parent === destination && from === index) return;
+  update(() => {
+    parent.children.splice(from, 1);
+    destination.children.splice(index, 0, node);
+    selected = node.id;
+  });
+}
+
 function renderInspector() {
   const { node, parent, depth } = indexed.get(selected);
   $('topic-text').value = node.text;
@@ -298,10 +327,8 @@ function renderInspector() {
   $('delete').disabled = !parent;
   if (!parent) return;
 
-  const descendants = indexTree(node);
-  const height = Math.max(...[...descendants.values()].map(entry => entry.depth));
-  const candidates = [...indexed.values()].filter(entry =>
-    !descendants.has(entry.node.id) && entry.depth + height < MAX_DEPTH);
+  const limits = branchLimits(node);
+  const candidates = [...indexed.values()].filter(entry => acceptsBranch(entry, limits));
   $('parent-topic').replaceChildren(...candidates.map(entry =>
     new Option('  '.repeat(entry.depth) + displayText(entry.node), entry.node.id, false, entry.node === parent)));
   const colorField = $('colors');
@@ -380,6 +407,7 @@ async function confirmReplace() {
 }
 
 function setBusy(message) {
+  if (message) endGesture();
   busy = message;
   document.querySelector('.workspace').inert = Boolean(message);
   for (const id of ['import', 'new', 'open']) $(id).disabled = Boolean(message);
@@ -439,12 +467,9 @@ $('colors').addEventListener('click', event => {
   update(() => { node.color = node.color === color ? null : color; });
 });
 $('parent-topic').addEventListener('change', event => {
-  const { node, parent } = indexed.get(selected);
-  const target = indexed.get(event.target.value).node;
-  update(() => {
-    parent.children.splice(parent.children.indexOf(node), 1);
-    target.children.push(node);
-  });
+  const source = indexed.get(selected);
+  const target = indexed.get(event.target.value);
+  if (source.parent && target && acceptsBranch(target, branchLimits(source.node))) moveBranch(source, target.node);
 });
 $('topic-text').addEventListener('input', event => {
   if (!editedThisFocus) {
@@ -478,6 +503,138 @@ diagram.addEventListener('dblclick', event => {
   $('topic-text').focus();
   $('topic-text').select();
 });
+
+function endGesture() {
+  if (!gesture) return;
+  const { pointerId, sourceElement, marked } = gesture;
+  gesture = undefined;
+  cancelAnimationFrame(dragFrame);
+  if (viewport.hasPointerCapture(pointerId)) viewport.releasePointerCapture(pointerId);
+  delete viewport.dataset.gesture;
+  sourceElement?.classList.remove('drag-source');
+  if (marked) delete marked.dataset.drop;
+  dragPreview.hidden = true;
+}
+
+function panTo(x, y) {
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  const maxX = Math.max(0, Math.ceil(drawing.width * zoom) - width);
+  const maxY = Math.max(0, Math.ceil(drawing.height * zoom) - height);
+  x = Math.round(Math.max(-width / 2, Math.min(maxX + width / 2, x)));
+  y = Math.round(Math.max(-height / 2, Math.min(maxY + height / 2, y)));
+  panSpace = { left: Math.max(0, -x), right: Math.max(0, x - maxX), top: Math.max(0, -y), bottom: Math.max(0, y - maxY) };
+  applyZoom();
+  viewport.scrollLeft = x + panSpace.left;
+  viewport.scrollTop = y + panSpace.top;
+}
+
+function markDrop() {
+  const { x, y } = gesture;
+  if (gesture.marked) delete gesture.marked.dataset.drop;
+  gesture.marked = null;
+  gesture.destination = null;
+  const element = document.elementFromPoint(x, y)?.closest('.node');
+  if (!element || !diagram.contains(element)) return;
+  const target = indexed.get(element.dataset.id);
+  const horizontal = mapStyle === 'cascade';
+  const bounds = element.getBoundingClientRect();
+  const relative = horizontal ? (x - bounds.left) / bounds.width : (y - bounds.top) / bounds.height;
+  const before = target.parent && relative < .24;
+  const after = target.parent && relative > .76;
+  const parent = before || after ? target.parent : target.node;
+  if (!acceptsBranch(indexed.get(parent.id), gesture.limits)) return;
+  const index = before || after ? parent.children.indexOf(target.node) + Number(Boolean(after)) : parent.children.length;
+  const from = gesture.source.parent.children.indexOf(gesture.source.node);
+  if (parent === gesture.source.parent && (index === from || index === from + 1)) return;
+  element.dataset.drop = before ? (horizontal ? 'left' : 'top') : after ? (horizontal ? 'right' : 'bottom') : 'inside';
+  gesture.marked = element;
+  gesture.destination = { parent, index };
+}
+
+function scrollDuringDrag() {
+  const { x, y } = gesture;
+  const { left, right, top, bottom } = viewport.getBoundingClientRect();
+  if (x >= left && x <= right && y >= top && y <= bottom) {
+    const edgeSpeed = (value, start, end) => Math.max(0, 32 - (end - value)) - Math.max(0, 32 - (value - start));
+    const { scrollLeft, scrollTop } = viewport;
+    viewport.scrollBy(edgeSpeed(x, left, right) / 3, edgeSpeed(y, top, bottom) / 3);
+    if (scrollLeft !== viewport.scrollLeft || scrollTop !== viewport.scrollTop) markDrop();
+  }
+  dragFrame = requestAnimationFrame(scrollDuringDrag);
+}
+
+viewport.addEventListener('pointerdown', event => {
+  if (busy || gesture || !event.isPrimary) return;
+  const { button, clientX, clientY, pointerId } = event;
+  if (button === 1) {
+    event.preventDefault();
+    gesture = { pointerId, kind: 'pan', startX: clientX, startY: clientY,
+      left: viewport.scrollLeft - panSpace.left, top: viewport.scrollTop - panSpace.top };
+    viewport.dataset.gesture = 'pan';
+    viewport.setPointerCapture(pointerId);
+  } else if (button === 0) {
+    const sourceElement = event.target.closest('.node:not(.root)');
+    if (!sourceElement) return;
+    gesture = { pointerId, kind: 'pending', sourceElement, source: indexed.get(sourceElement.dataset.id),
+      startX: clientX, startY: clientY };
+  }
+});
+
+document.addEventListener('pointermove', event => {
+  if (!gesture || event.pointerId !== gesture.pointerId) return;
+  const { clientX, clientY } = event;
+  const dx = clientX - gesture.startX;
+  const dy = clientY - gesture.startY;
+  if (gesture.kind === 'pan') {
+    if (!(event.buttons & 4)) return endGesture();
+    panTo(gesture.left - dx, gesture.top - dy);
+    return;
+  }
+  if (!(event.buttons & 1)) return endGesture();
+  if (gesture.kind === 'pending') {
+    if (Math.hypot(dx, dy) < 5) return;
+    gesture.kind = 'drag';
+    gesture.limits = branchLimits(gesture.source.node);
+    viewport.dataset.gesture = 'drag';
+    viewport.setPointerCapture(event.pointerId);
+    gesture.sourceElement.classList.add('drag-source');
+    dragPreview.textContent = displayText(gesture.source.node);
+    dragPreview.hidden = false;
+    dragFrame = requestAnimationFrame(scrollDuringDrag);
+  }
+  gesture.x = clientX;
+  gesture.y = clientY;
+  dragPreview.style.left = Math.min(clientX + 12, window.innerWidth - dragPreview.offsetWidth - 8) + 'px';
+  dragPreview.style.top = Math.min(clientY + 12, window.innerHeight - dragPreview.offsetHeight - 8) + 'px';
+  markDrop();
+});
+
+document.addEventListener('pointerup', event => {
+  if (!gesture || event.pointerId !== gesture.pointerId) return;
+  if (gesture.kind === 'drag') {
+    gesture.x = event.clientX;
+    gesture.y = event.clientY;
+    markDrop();
+  }
+  const { source, destination } = gesture;
+  endGesture();
+  if (destination) {
+    moveBranch(source, destination.parent, destination.index);
+    focusNode();
+  }
+});
+
+document.addEventListener('pointercancel', event => {
+  if (event.pointerId === gesture?.pointerId) endGesture();
+});
+viewport.addEventListener('lostpointercapture', event => {
+  if (event.target === viewport && event.pointerId === gesture?.pointerId) endGesture();
+});
+viewport.addEventListener('auxclick', event => {
+  if (event.button === 1) event.preventDefault();
+});
+
 diagram.addEventListener('keydown', event => {
   if (!event.target.closest('.node') || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === 'Insert' || event.key === 'Enter' || event.key === 'Delete' || event.key === 'F2') {
@@ -532,7 +689,10 @@ document.addEventListener('pointermove', event => {
 document.addEventListener('pointerout', event => {
   if (event.pointerType === 'mouse' && !event.relatedTarget) mousePoint = undefined;
 });
-window.addEventListener('blur', () => { mousePoint = undefined; });
+window.addEventListener('blur', () => {
+  mousePoint = undefined;
+  endGesture();
+});
 
 document.addEventListener('keydown', event => {
   if (busy || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || !mousePoint) return;
@@ -547,6 +707,11 @@ document.addEventListener('keydown', event => {
 fullscreen.addEventListener('click', toggleFullscreen);
 document.addEventListener('fullscreenchange', renderFullscreen);
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && gesture) {
+    event.preventDefault();
+    endGesture();
+    return;
+  }
   if (event.key === 'Escape' && editor.classList.contains('is-fullscreen') && !document.querySelector('dialog[open]')) {
     toggleFullscreen();
     fullscreen.focus({ preventScroll: true });
