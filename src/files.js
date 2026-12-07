@@ -1,4 +1,4 @@
-import { edgePoints, nodeFont, validateMap } from './map.js';
+import { DEFAULT_STYLE, edgePath, MAP_STYLES, nodeFont, validateMap } from './map.js';
 import { generateMap } from './generate.js';
 import { extractPdfLines, pdfOutline } from './pdf-outline.js';
 
@@ -34,7 +34,7 @@ async function readPdf(file, onlyMap) {
         if (!data || data.byteLength > 500_000) throw new Error();
         const saved = JSON.parse(new TextDecoder().decode(data));
         if (saved.version !== 1 || saved.format !== 'clareia') throw new Error();
-        return { root: validateMap(saved.root) };
+        return { root: validateMap(saved.root), style: MAP_STYLES.includes(saved.style) ? saved.style : DEFAULT_STYLE };
       } catch {
         throw new Error('Os dados editáveis deste PDF estão incompletos ou usam uma versão incompatível.');
       }
@@ -80,7 +80,7 @@ export async function importFile(file, onlyMap = false) {
   const extension = file.name.toLowerCase().split('.').at(-1);
   if (extension === 'pdf') {
     const data = await readPdf(file, onlyMap);
-    if (data.root) return { root: data.root, restored: true };
+    if (data.root) return { root: data.root, style: data.style, restored: true };
     return { root: generateMap(data.text, file.name), restored: false };
   }
   if (onlyMap) throw new Error('Escolha um PDF salvo pelo Clareia.');
@@ -97,7 +97,7 @@ export async function importFile(file, onlyMap = false) {
   throw new Error('Use um arquivo PDF, DOCX, TXT ou Markdown.');
 }
 
-export async function exportPdf(root, diagram) {
+export async function exportPdf(root, diagram, style) {
   const { PDFDocument } = await import('pdf-lib');
   const canvas = document.createElement('canvas');
   const scale = Math.min(2.5, 8192 / Math.max(diagram.width, diagram.height),
@@ -110,12 +110,8 @@ export async function exportPdf(root, diagram) {
   context.fillRect(0, 0, diagram.width, diagram.height);
   context.lineWidth = 2;
   for (const edge of diagram.edges) {
-    const { start, end, mid, fromY, toY } = edgePoints(edge);
     context.strokeStyle = edge.child.theme.accent;
-    context.beginPath();
-    context.moveTo(start, fromY);
-    context.bezierCurveTo(mid, fromY, mid, toY, end, toY);
-    context.stroke();
+    context.stroke(new Path2D(edgePath(edge)));
   }
   for (const node of diagram.nodes) {
     const left = node.x - node.width / 2;
@@ -139,7 +135,7 @@ export async function exportPdf(root, diagram) {
   const units = Math.min(.75, 12000 / Math.max(diagram.width, diagram.height));
   const page = pdf.addPage([diagram.width * units, diagram.height * units]);
   page.drawImage(image, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
-  await pdf.attach(new TextEncoder().encode(JSON.stringify({ version: 1, format: 'clareia', root })), ATTACHMENT, {
+  await pdf.attach(new TextEncoder().encode(JSON.stringify({ version: 1, format: 'clareia', root, style })), ATTACHMENT, {
     mimeType: 'application/json',
     description: 'Mapa editável do Clareia'
   });

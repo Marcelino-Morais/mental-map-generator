@@ -30,7 +30,7 @@
         <input hidden id="source-file" type="file" multiple accept=".pdf,.docx,.txt,.md,.markdown" />
         <input hidden id="map-file" type="file" accept=".pdf,application/pdf" />
       </section>
-      <section class="editor" aria-label="Editor de mapa mental">
+      <section class="editor" id="editor" aria-label="Editor de mapa mental">
         <div class="editor-head">
           <div class="editor-title"><span class="editor-mark" data-icon="network"></span><div><h2 id="map-title"></h2><p id="map-status"></p></div></div>
           <div class="toolbar">
@@ -41,16 +41,22 @@
             <button class="primary" id="export"><span data-icon="download"></span> Salvar PDF</button>
           </div>
         </div>
+        <fieldset class="map-styles" id="map-styles">
+          <legend>Estilo do mapa</legend>
+          <label title="Ideia central com ramos dos dois lados"><input type="radio" name="map-style" value="radial" checked /><span data-icon="network"></span> Radial</label>
+          <label title="Ramos de cima para baixo"><input type="radio" name="map-style" value="cascade" /><span data-icon="cascade"></span> Cascata</label>
+          <label title="Lista com subtópicos recuados"><input type="radio" name="map-style" value="outline" /><span data-icon="outline"></span> Tópicos</label>
+        </fieldset>
         <div class="workspace">
           <div class="canvas-wrap">
             <div id="viewport" class="viewport" role="region" aria-label="Área do mapa mental" tabindex="0">
               <div id="diagram" class="diagram"></div>
             </div>
-            <div class="zoom" aria-label="Controles de zoom">
+            <div class="zoom" aria-label="Controles de visualização">
               <button class="icon-button" id="zoom-out" title="Reduzir zoom" aria-label="Reduzir zoom"><span data-icon="minus"></span></button>
               <output id="zoom-value" aria-label="Nível de zoom"></output>
               <button class="icon-button" id="zoom-in" title="Aumentar zoom" aria-label="Aumentar zoom"><span data-icon="plus"></span></button>
-              <button class="icon-button fit" id="fit" title="Enquadrar mapa" aria-label="Enquadrar mapa"><span data-icon="fit"></span></button>
+              <button class="quiet fullscreen" id="fullscreen" type="button"><span data-icon="expand"></span><span data-icon="shrink"></span><span id="fullscreen-label">Tela inteira</span></button>
             </div>
           </div>
           <aside class="inspector" aria-labelledby="inspector-title">
@@ -76,10 +82,10 @@
           <span><span data-icon="mouse"></span> Clique em um tópico para editar</span>
           <span><kbd>Insert</kbd> Subtópico <kbd>Enter</kbd> Tópico irmão</span>
         </div>
+        <div id="notice" class="notice" role="status" hidden></div>
       </section>
       <footer class="site-footer"><span data-icon="shield"></span> Seus arquivos são processados neste navegador.</footer>
     </main>
-    <div id="notice" class="notice" role="status" hidden></div>
     <dialog id="replace-dialog">
       <form method="dialog">
         <h2>Substituir o mapa atual?</h2>

@@ -1,26 +1,29 @@
 import '@fontsource-variable/inter';
 import './style.css';
 import branch from 'lucide-static/icons/git-branch.svg?raw';
+import cascade from 'lucide-static/icons/git-fork.svg?raw';
 import chevron from 'lucide-static/icons/chevron-right.svg?raw';
 import download from 'lucide-static/icons/download.svg?raw';
-import fit from 'lucide-static/icons/maximize.svg?raw';
+import expand from 'lucide-static/icons/maximize.svg?raw';
 import folder from 'lucide-static/icons/folder-open.svg?raw';
 import github from 'lucide-static/icons/code-xml.svg?raw';
 import minus from 'lucide-static/icons/minus.svg?raw';
 import moon from 'lucide-static/icons/moon.svg?raw';
 import mouse from 'lucide-static/icons/mouse-pointer-2.svg?raw';
 import network from 'lucide-static/icons/network.svg?raw';
+import outline from 'lucide-static/icons/list-tree.svg?raw';
 import plus from 'lucide-static/icons/plus.svg?raw';
 import redo from 'lucide-static/icons/redo-2.svg?raw';
 import shield from 'lucide-static/icons/shield-check.svg?raw';
+import shrink from 'lucide-static/icons/minimize.svg?raw';
 import sun from 'lucide-static/icons/sun.svg?raw';
 import trash from 'lucide-static/icons/trash-2.svg?raw';
 import undo from 'lucide-static/icons/undo-2.svg?raw';
 import upload from 'lucide-static/icons/upload.svg?raw';
-import { displayText, edgePoints, example, indexTree, layout, MAX_DEPTH, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
+import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
 
-const icons = { branch, chevron, download, fit, folder, github, minus, moon, mouse, network, plus, redo, shield, sun, trash, undo, upload };
+const icons = { branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, plus, redo, shield, shrink, sun, trash, undo, upload };
 const $ = id => document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(element => {
   element.setAttribute('aria-hidden', 'true');
@@ -57,18 +60,24 @@ systemTheme.addEventListener('change', applyTheme);
 applyTheme();
 
 const storageKey = 'clareia-draft-v1';
+const editor = $('editor');
+const fullscreen = $('fullscreen');
+const stylePanel = $('map-styles');
 const viewport = $('viewport');
 const diagram = $('diagram');
 const context = document.createElement('canvas').getContext('2d');
 let root = example();
+let mapStyle = DEFAULT_STYLE;
 let isExample = true;
 let saved = '';
 try {
   const draft = JSON.parse(localStorage.getItem(storageKey));
   if (draft) {
     root = validateMap(draft.root);
+    mapStyle = MAP_STYLES.includes(draft.style) ? draft.style : DEFAULT_STYLE;
     saved = draft.saved ?? '';
-    isExample = false;
+    if (!draft.style && saved === JSON.stringify(root)) saved = serializeMap();
+    isExample = draft.isExample === true;
   }
 } catch {
   // A draft can be missing or unavailable in private browsing.
@@ -80,6 +89,7 @@ let zoom = 1;
 let busy = false;
 let editedThisFocus = false;
 let storageAvailable = true;
+let changingFullscreen = false;
 const before = [];
 const after = [];
 
@@ -92,9 +102,13 @@ function toast(message, error = false, persistent = false) {
   if (!persistent) toast.timer = setTimeout(() => { notice.hidden = true; }, error ? 8500 : 4300);
 }
 
+function serializeMap() {
+  return JSON.stringify({ root, style: mapStyle });
+}
+
 function persist() {
   try {
-    if (!isExample) localStorage.setItem(storageKey, JSON.stringify({ root, saved }));
+    localStorage.setItem(storageKey, JSON.stringify({ root, saved, style: mapStyle, isExample }));
   } catch {
     storageAvailable = false;
   }
@@ -103,30 +117,29 @@ function persist() {
 function renderHeader() {
   $('map-title').textContent = displayText(root);
   $('map-status').textContent = busy || (isExample ? 'Mapa de exemplo' :
-    JSON.stringify(root) === saved ? 'PDF salvo' : storageAvailable ? 'Rascunho neste navegador' : 'Alterações nesta sessão');
+    serializeMap() === saved ? 'PDF salvo' : storageAvailable ? 'Rascunho neste navegador' : 'Alterações nesta sessão');
   $('undo').disabled = Boolean(busy) || !before.length;
   $('redo').disabled = Boolean(busy) || !after.length;
   $('export').disabled = Boolean(busy);
+  stylePanel.disabled = Boolean(busy);
 }
 
-function snapshot() {
-  before.push({ root: structuredClone(root), selected, isExample });
+function snapshot(editsContent = true) {
+  before.push({ root: structuredClone(root), mapStyle, selected, isExample });
   if (before.length > 60) before.shift();
   after.length = 0;
-  isExample = false;
+  if (editsContent) isExample = false;
 }
 
 function history(from, to) {
   if (!from.length) return;
-  to.push({ root, selected, isExample });
-  ({ root, selected, isExample } = from.pop());
-  if (isExample) {
-    try { localStorage.removeItem(storageKey); } catch { /* Storage is optional. */ }
-  } else {
-    persist();
-  }
+  const previousStyle = mapStyle;
+  to.push({ root, mapStyle, selected, isExample });
+  ({ root, mapStyle, selected, isExample } = from.pop());
+  persist();
   editedThisFocus = false;
   render();
+  if (mapStyle !== previousStyle) resetZoom();
   if (document.activeElement === document.body) focusNode();
 }
 
@@ -137,16 +150,15 @@ function svg(tag, attributes = {}) {
 }
 
 function renderDiagram() {
-  drawing = layout(root, context);
+  drawing = layout(root, context, mapStyle);
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
   sheet.style.width = drawing.width + 'px';
   sheet.style.height = drawing.height + 'px';
   const lines = svg('svg', { width: drawing.width, height: drawing.height, 'aria-hidden': 'true' });
   for (const edge of drawing.edges) {
-    const { start, end, mid, fromY, toY } = edgePoints(edge);
     lines.append(svg('path', {
-      d: ['M', start, fromY, 'C', mid, fromY, mid, toY, end, toY].join(' '),
+      d: edgePath(edge),
       fill: 'none', stroke: edge.child.theme.accent, 'stroke-width': 2
     }));
   }
@@ -197,13 +209,48 @@ function setZoom(value) {
   viewport.scrollTop = sheet.offsetTop + centerY * zoom - viewport.clientHeight / 2;
 }
 
-function fitMap(initial = false) {
+function centerSelection() {
+  const center = drawing.nodes.find(entry => entry.node.id === selected);
+  viewport.scrollLeft = diagram.firstElementChild.offsetLeft + center.x * zoom - viewport.clientWidth / 2;
+  viewport.scrollTop = diagram.firstElementChild.offsetTop + center.y * zoom - viewport.clientHeight / 2;
+}
+
+function resetZoom() {
   const ideal = Math.min(1, (viewport.clientWidth - 16) / drawing.width, (viewport.clientHeight - 37) / drawing.height);
-  setZoom(initial ? Math.max(.72, ideal) : ideal);
-  if (initial) {
-    const center = drawing.nodes[0];
-    viewport.scrollLeft = diagram.firstElementChild.offsetLeft + center.x * zoom - viewport.clientWidth / 2;
-    viewport.scrollTop = diagram.firstElementChild.offsetTop + center.y * zoom - viewport.clientHeight / 2;
+  setZoom(Math.max(.72, ideal));
+  centerSelection();
+}
+
+function renderFullscreen() {
+  const active = document.fullscreenElement === editor || editor.classList.contains('is-fullscreen');
+  fullscreen.classList.toggle('is-active', active);
+  $('fullscreen-label').textContent = active ? 'Sair da tela inteira' : 'Tela inteira';
+  requestAnimationFrame(() => {
+    applyZoom();
+    centerSelection();
+  });
+}
+
+async function toggleFullscreen() {
+  if (changingFullscreen) return;
+  changingFullscreen = true;
+  try {
+    if (editor.classList.contains('is-fullscreen')) {
+      editor.classList.remove('is-fullscreen');
+    } else if (document.fullscreenElement === editor) {
+      await document.exitFullscreen();
+    } else if (editor.requestFullscreen) {
+      try {
+        await editor.requestFullscreen();
+      } catch {
+        editor.classList.add('is-fullscreen');
+      }
+    } else {
+      editor.classList.add('is-fullscreen');
+    }
+  } finally {
+    changingFullscreen = false;
+    renderFullscreen();
   }
 }
 
@@ -237,6 +284,7 @@ function renderInspector() {
 
 function render() {
   indexed = indexTree(root);
+  stylePanel.querySelector(`[value="${mapStyle}"]`).checked = true;
   renderHeader();
   renderDiagram();
   renderInspector();
@@ -284,17 +332,18 @@ function remove() {
   focusNode();
 }
 
-function replace(next, restored = false) {
+function replace(next, restored = false, style = mapStyle) {
   update(() => {
     root = next;
+    mapStyle = style;
     selected = root.id;
-    saved = restored ? JSON.stringify(root) : '';
+    saved = restored ? serializeMap() : '';
   });
-  fitMap(true);
+  resetZoom();
 }
 
 async function confirmReplace() {
-  if (isExample || JSON.stringify(root) === saved) return true;
+  if (isExample || serializeMap() === saved) return true;
   const dialog = $('replace-dialog');
   if (dialog.open) return false;
   dialog.returnValue = 'cancel';
@@ -322,7 +371,8 @@ async function openFiles(files, onlyMap) {
     const imports = [];
     for (const file of files) imports.push(await importFile(file, onlyMap));
     if (imports.length === 1) {
-      replace(imports[0].root, imports[0].restored);
+      const { root, restored, style } = imports[0];
+      replace(root, restored, style);
       toast(imports[0].restored ? 'PDF reaberto. Você pode continuar editando.' : 'Mapa gerado. Clique em um tópico para editar.');
     } else {
       const combined = topic('Materiais de estudo', imports.map(({ root }) => root));
@@ -426,7 +476,25 @@ document.addEventListener('keydown', event => {
 });
 $('zoom-in').addEventListener('click', () => setZoom(Math.max(zoom * 1.2, zoom + .03)));
 $('zoom-out').addEventListener('click', () => setZoom(zoom / 1.2));
-$('fit').addEventListener('click', () => fitMap());
+fullscreen.addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', renderFullscreen);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && editor.classList.contains('is-fullscreen') && !$('replace-dialog').open) {
+    toggleFullscreen();
+    fullscreen.focus({ preventScroll: true });
+  }
+});
+
+stylePanel.addEventListener('change', event => {
+  const style = event.target.value;
+  if (!MAP_STYLES.includes(style) || style === mapStyle || busy) return;
+  snapshot(false);
+  mapStyle = style;
+  persist();
+  renderHeader();
+  renderDiagram();
+  resetZoom();
+});
 
 $('import').addEventListener('click', () => $('source-file').click());
 $('open').addEventListener('click', () => $('map-file').click());
@@ -454,10 +522,12 @@ window.addEventListener('drop', event => {
 
 $('export').addEventListener('click', async () => {
   const snapshot = structuredClone(root);
+  const style = mapStyle;
+  const savedMap = serializeMap();
   const rendered = drawing;
   setBusy('Preparando PDF…');
   try {
-    const blob = await exportPdf(snapshot, rendered);
+    const blob = await exportPdf(snapshot, rendered, style);
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -466,7 +536,7 @@ $('export').addEventListener('click', async () => {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    saved = JSON.stringify(snapshot);
+    saved = savedMap;
     persist();
     toast('PDF salvo com os dados para reabrir e editar.');
   } catch (error) {
@@ -478,5 +548,5 @@ $('export').addEventListener('click', async () => {
 
 await Promise.allSettled([document.fonts.load(nodeFont(true)), document.fonts.load(nodeFont(false))]);
 render();
-fitMap(true);
+resetZoom();
 new ResizeObserver(applyZoom).observe(viewport);

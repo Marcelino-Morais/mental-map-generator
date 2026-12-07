@@ -1,5 +1,7 @@
 export const MAX_NODES = 180;
 export const MAX_DEPTH = 8;
+export const DEFAULT_STYLE = 'radial';
+export const MAP_STYLES = ['radial', 'cascade', 'outline'];
 export const PALETTE = [
   { name: 'Verde', ink: '#176347', fill: '#e8f5ee', border: '#a0d0b8', accent: '#318968' },
   { name: 'Azul', ink: '#23547e', fill: '#eaf4ff', border: '#adcae7', accent: '#578abe' },
@@ -86,45 +88,69 @@ function wrap(text, width, context) {
   return lines;
 }
 
-export function layout(root, context) {
+export function layout(root, context, style = DEFAULT_STYLE) {
   const nodes = [];
   const edges = [];
 
-  function prepare(node, depth, color, direction) {
-    const width = depth ? NODE_WIDTH : ROOT_WIDTH;
+  function prepare(node, depth, color) {
+    const width = style === 'outline' ? 320 : depth ? NODE_WIDTH : ROOT_WIDTH;
     const theme = depth ? PALETTE[node.color ?? color] : ROOT;
     context.font = nodeFont(!depth);
     const lines = wrap(displayText(node), width - 31, context);
     const height = Math.max(depth ? 43 : 54, lines.length * 18 + 20);
-    const children = node.children.map(child => prepare(child, depth + 1, node.color ?? color, direction));
-    const stack = children.reduce((sum, item) => sum + item.span + ROW_GAP, -ROW_GAP);
-    return { node, width, height, lines, theme, children, direction, depth, span: Math.max(height, stack) };
+    const children = node.children.map((child, index) =>
+      prepare(child, depth + 1, depth ? node.color ?? color : index % PALETTE.length));
+    const rowSpan = Math.max(height, children.reduce((sum, item) => sum + item.rowSpan + ROW_GAP, -ROW_GAP));
+    const columnSpan = Math.max(width, children.reduce((sum, item) => sum + item.columnSpan + COLUMN_GAP, -COLUMN_GAP));
+    return { node, width, height, lines, theme, children, depth, rowSpan, columnSpan };
   }
 
-  const center = prepare({ ...root, children: [] }, 0, 0, 0);
-  const columns = [[], []];
-  root.children.forEach((child, index) => {
-    const side = index % 2;
-    columns[side].push(prepare(child, 1, index % PALETTE.length, side ? -1 : 1));
-  });
-  function place(column, parent, top) {
+  function placeRadial(column, parent, top, direction) {
     for (const child of column) {
       const distance = center.width / 2 + COLUMN_GAP + child.width / 2 + (child.depth - 1) * (NODE_WIDTH + COLUMN_GAP);
-      child.x = distance * child.direction;
-      child.y = top + child.span / 2;
+      child.x = distance * direction;
+      child.y = top + child.rowSpan / 2;
       nodes.push(child);
-      edges.push({ parent, child });
-      const height = child.children.reduce((sum, item) => sum + item.span + ROW_GAP, -ROW_GAP);
-      place(child.children, child, child.y - height / 2);
-      top += child.span + ROW_GAP;
+      edges.push({ parent, child, direction });
+      const height = child.children.reduce((sum, item) => sum + item.rowSpan + ROW_GAP, -ROW_GAP);
+      placeRadial(child.children, child, child.y - height / 2, direction);
+      top += child.rowSpan + ROW_GAP;
     }
   }
 
-  Object.assign(center, { x: 0, y: 0, node: root });
-  nodes.push(center);
-  for (const column of columns) {
-    const height = column.reduce((sum, child) => sum + child.span + ROW_GAP, -ROW_GAP);
-    place(column, center, -height / 2);
+  function placeCascade(node, x, top, parent) {
+    Object.assign(node, { x, y: top + node.height / 2 });
+    nodes.push(node);
+    if (parent) edges.push({ parent, child: node });
+    const width = node.children.reduce((sum, child) => sum + child.columnSpan + COLUMN_GAP, -COLUMN_GAP);
+    let left = x - width / 2;
+    for (const child of node.children) {
+      placeCascade(child, left + child.columnSpan / 2, top + node.height + COLUMN_GAP, node);
+      left += child.columnSpan + COLUMN_GAP;
+    }
+  }
+
+  let rowTop = 0;
+  function placeOutline(node) {
+    Object.assign(node, { x: node.depth * 24 + node.width / 2, y: rowTop + node.height / 2 });
+    nodes.push(node);
+    rowTop += node.height + ROW_GAP / 2;
+    node.children.forEach(placeOutline);
+  }
+
+  const center = prepare(root, 0, 0);
+  if (style === 'cascade') {
+    placeCascade(center, 0, 0);
+  } else if (style === 'outline') {
+    placeOutline(center);
+  } else {
+    Object.assign(center, { x: 0, y: 0 });
+    nodes.push(center);
+    for (const direction of [1, -1]) {
+      const column = center.children.filter((_, index) => index % 2 === (direction === 1 ? 0 : 1));
+      const height = column.reduce((sum, child) => sum + child.rowSpan + ROW_GAP, -ROW_GAP);
+      placeRadial(column, center, -height / 2, direction);
+    }
   }
   const minX = Math.min(...nodes.map(node => node.x - node.width / 2)) - PADDING;
   const maxX = Math.max(...nodes.map(node => node.x + node.width / 2)) + PADDING;
@@ -134,9 +160,15 @@ export function layout(root, context) {
   return { nodes, edges, width: maxX - minX, height: maxY - minY };
 }
 
-export function edgePoints({ parent, child }) {
-  const start = parent.x + child.direction * parent.width / 2;
-  const end = child.x - child.direction * child.width / 2;
+export function edgePath({ parent, child, direction }) {
+  if (direction === undefined) {
+    const start = parent.y + parent.height / 2;
+    const end = child.y - child.height / 2;
+    const mid = (start + end) / 2;
+    return `M ${parent.x} ${start} C ${parent.x} ${mid} ${child.x} ${mid} ${child.x} ${end}`;
+  }
+  const start = parent.x + direction * parent.width / 2;
+  const end = child.x - direction * child.width / 2;
   const mid = (start + end) / 2;
-  return { start, end, mid, fromY: parent.y, toY: child.y };
+  return `M ${start} ${parent.y} C ${mid} ${parent.y} ${mid} ${child.y} ${end} ${child.y}`;
 }
