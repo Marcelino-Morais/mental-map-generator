@@ -1,0 +1,451 @@
+import '@fontsource-variable/inter';
+import './style.css';
+import branch from 'lucide-static/icons/git-branch.svg?raw';
+import chevron from 'lucide-static/icons/chevron-right.svg?raw';
+import download from 'lucide-static/icons/download.svg?raw';
+import fit from 'lucide-static/icons/maximize.svg?raw';
+import folder from 'lucide-static/icons/folder-open.svg?raw';
+import github from 'lucide-static/icons/code-xml.svg?raw';
+import minus from 'lucide-static/icons/minus.svg?raw';
+import mouse from 'lucide-static/icons/mouse-pointer-2.svg?raw';
+import network from 'lucide-static/icons/network.svg?raw';
+import plus from 'lucide-static/icons/plus.svg?raw';
+import redo from 'lucide-static/icons/redo-2.svg?raw';
+import shield from 'lucide-static/icons/shield-check.svg?raw';
+import trash from 'lucide-static/icons/trash-2.svg?raw';
+import undo from 'lucide-static/icons/undo-2.svg?raw';
+import upload from 'lucide-static/icons/upload.svg?raw';
+import { displayText, edgePoints, example, indexTree, layout, MAX_DEPTH, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
+import { exportPdf, importFile } from './files.js';
+
+const icons = { branch, chevron, download, fit, folder, github, minus, mouse, network, plus, redo, shield, trash, undo, upload };
+const $ = id => document.getElementById(id);
+document.querySelectorAll('[data-icon]').forEach(element => {
+  element.setAttribute('aria-hidden', 'true');
+  element.innerHTML = icons[element.dataset.icon];
+});
+
+const storageKey = 'clareia-draft-v1';
+const viewport = $('viewport');
+const diagram = $('diagram');
+const context = document.createElement('canvas').getContext('2d');
+let root = example();
+let isExample = true;
+let saved = '';
+try {
+  const draft = JSON.parse(localStorage.getItem(storageKey));
+  if (draft) {
+    root = validateMap(draft.root);
+    saved = draft.saved ?? '';
+    isExample = false;
+  }
+} catch {
+  // A draft can be missing or unavailable in private browsing.
+}
+let selected = root.id;
+let indexed;
+let drawing;
+let zoom = 1;
+let busy = false;
+let editedThisFocus = false;
+let storageAvailable = true;
+const before = [];
+const after = [];
+
+function toast(message, error = false, persistent = false) {
+  const notice = $('notice');
+  clearTimeout(toast.timer);
+  notice.textContent = message;
+  notice.classList.toggle('error', error);
+  notice.hidden = false;
+  if (!persistent) toast.timer = setTimeout(() => { notice.hidden = true; }, error ? 8500 : 4300);
+}
+
+function persist() {
+  try {
+    if (!isExample) localStorage.setItem(storageKey, JSON.stringify({ root, saved }));
+  } catch {
+    storageAvailable = false;
+  }
+}
+
+function renderHeader() {
+  $('map-title').textContent = displayText(root);
+  $('map-status').textContent = busy || (isExample ? 'Mapa de exemplo' :
+    JSON.stringify(root) === saved ? 'PDF salvo' : storageAvailable ? 'Rascunho neste navegador' : 'Alterações nesta sessão');
+  $('undo').disabled = Boolean(busy) || !before.length;
+  $('redo').disabled = Boolean(busy) || !after.length;
+  $('export').disabled = Boolean(busy);
+}
+
+function snapshot() {
+  before.push({ root: structuredClone(root), selected, isExample });
+  if (before.length > 60) before.shift();
+  after.length = 0;
+  isExample = false;
+}
+
+function history(from, to) {
+  if (!from.length) return;
+  to.push({ root, selected, isExample });
+  ({ root, selected, isExample } = from.pop());
+  if (isExample) {
+    try { localStorage.removeItem(storageKey); } catch { /* Storage is optional. */ }
+  } else {
+    persist();
+  }
+  editedThisFocus = false;
+  render();
+  if (document.activeElement === document.body) focusNode();
+}
+
+function svg(tag, attributes = {}) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+  return element;
+}
+
+function renderDiagram() {
+  drawing = layout(root, context);
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.style.width = drawing.width + 'px';
+  sheet.style.height = drawing.height + 'px';
+  const lines = svg('svg', { width: drawing.width, height: drawing.height, 'aria-hidden': 'true' });
+  for (const edge of drawing.edges) {
+    const { start, end, mid, fromY, toY } = edgePoints(edge);
+    lines.append(svg('path', {
+      d: ['M', start, fromY, 'C', mid, fromY, mid, toY, end, toY].join(' '),
+      fill: 'none', stroke: edge.child.theme.accent, 'stroke-width': 2
+    }));
+  }
+  sheet.append(lines);
+  for (const entry of drawing.nodes) {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = entry.depth ? 'node' : 'node root';
+    node.dataset.id = entry.node.id;
+    node.setAttribute('aria-label', displayText(entry.node));
+    node.setAttribute('aria-pressed', entry.node.id === selected);
+    node.tabIndex = entry.node.id === selected ? 0 : -1;
+    Object.assign(node.style, {
+      width: entry.width + 'px', height: entry.height + 'px',
+      left: entry.x - entry.width / 2 + 'px', top: entry.y - entry.height / 2 + 'px'
+    });
+    for (const [key, value] of Object.entries(entry.theme)) node.style.setProperty('--node-' + key, value);
+    for (const line of entry.lines) {
+      const caption = document.createElement('span');
+      caption.textContent = line || '\u00a0';
+      node.append(caption);
+    }
+    sheet.append(node);
+  }
+  diagram.replaceChildren(sheet);
+  applyZoom();
+}
+
+function applyZoom() {
+  const width = Math.max(viewport.clientWidth, Math.ceil(drawing.width * zoom));
+  const height = Math.max(viewport.clientHeight, Math.ceil(drawing.height * zoom));
+  diagram.style.width = width + 'px';
+  diagram.style.height = height + 'px';
+  const { style } = diagram.firstElementChild;
+  style.left = (width - drawing.width * zoom) / 2 + 'px';
+  style.top = (height - drawing.height * zoom) / 2 + 'px';
+  style.transform = 'scale(' + zoom + ')';
+  $('zoom-value').textContent = Math.round(zoom * 100) + '%';
+}
+
+function setZoom(value) {
+  const sheet = diagram.firstElementChild;
+  const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - sheet.offsetLeft) / zoom;
+  const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - sheet.offsetTop) / zoom;
+  zoom = Math.min(2, Math.max(.015, value));
+  applyZoom();
+  viewport.scrollLeft = sheet.offsetLeft + centerX * zoom - viewport.clientWidth / 2;
+  viewport.scrollTop = sheet.offsetTop + centerY * zoom - viewport.clientHeight / 2;
+}
+
+function fitMap(initial = false) {
+  const ideal = Math.min(1, (viewport.clientWidth - 16) / drawing.width, (viewport.clientHeight - 37) / drawing.height);
+  setZoom(initial ? Math.max(.72, ideal) : ideal);
+  if (initial) {
+    const center = drawing.nodes[0];
+    viewport.scrollLeft = diagram.firstElementChild.offsetLeft + center.x * zoom - viewport.clientWidth / 2;
+    viewport.scrollTop = diagram.firstElementChild.offsetTop + center.y * zoom - viewport.clientHeight / 2;
+  }
+}
+
+function focusNode() {
+  const node = [...diagram.querySelectorAll('.node')].find(button => button.dataset.id === selected);
+  node?.focus({ preventScroll: true });
+  node?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function renderInspector() {
+  const { node, parent, depth } = indexed.get(selected);
+  $('topic-text').value = node.text;
+  $('position-field').hidden = !parent;
+  $('color-field').hidden = !parent;
+  $('add-sibling').disabled = !parent || indexed.size >= MAX_NODES;
+  $('add-child').disabled = depth >= MAX_DEPTH || indexed.size >= MAX_NODES;
+  $('delete').disabled = !parent;
+  if (!parent) return;
+
+  const descendants = indexTree(node);
+  const height = Math.max(...[...descendants.values()].map(entry => entry.depth));
+  const candidates = [...indexed.values()].filter(entry =>
+    !descendants.has(entry.node.id) && entry.depth + height < MAX_DEPTH);
+  $('parent-topic').replaceChildren(...candidates.map(entry =>
+    new Option('  '.repeat(entry.depth) + displayText(entry.node), entry.node.id, false, entry.node === parent)));
+  const colorField = $('colors');
+  for (const swatch of colorField.children) {
+    swatch.setAttribute('aria-pressed', node.color === Number(swatch.dataset.color));
+  }
+}
+
+function render() {
+  indexed = indexTree(root);
+  renderHeader();
+  renderDiagram();
+  renderInspector();
+}
+
+function select(id) {
+  selected = id;
+  editedThisFocus = false;
+  for (const node of diagram.querySelectorAll('.node')) {
+    const active = node.dataset.id === id;
+    node.setAttribute('aria-pressed', active);
+    node.tabIndex = active ? 0 : -1;
+  }
+  renderInspector();
+}
+
+function update(change) {
+  snapshot();
+  change();
+  persist();
+  render();
+}
+
+function add(child) {
+  const { node, parent, depth } = indexed.get(selected);
+  const target = child ? node : parent;
+  if (!target || indexed.size >= MAX_NODES || (child && depth >= MAX_DEPTH)) return;
+  update(() => {
+    const entry = topic('');
+    const index = child ? target.children.length : target.children.indexOf(node) + 1;
+    target.children.splice(index, 0, entry);
+    selected = entry.id;
+  });
+  focusNode();
+  $('topic-text').focus({ preventScroll: true });
+}
+
+function remove() {
+  const { node, parent } = indexed.get(selected);
+  if (!parent) return;
+  update(() => {
+    parent.children.splice(parent.children.indexOf(node), 1);
+    selected = parent.id;
+  });
+  focusNode();
+}
+
+function replace(next, restored = false) {
+  update(() => {
+    root = next;
+    selected = root.id;
+    saved = restored ? JSON.stringify(root) : '';
+  });
+  fitMap(true);
+}
+
+async function confirmReplace() {
+  if (isExample || JSON.stringify(root) === saved) return true;
+  const dialog = $('replace-dialog');
+  if (dialog.open) return false;
+  dialog.returnValue = 'cancel';
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'replace'), { once: true }));
+}
+
+function setBusy(message) {
+  busy = message;
+  document.querySelector('.workspace').inert = Boolean(message);
+  for (const id of ['import', 'new', 'open']) $(id).disabled = Boolean(message);
+  renderHeader();
+}
+
+async function openFiles(files, onlyMap) {
+  if (!files.length || busy) return;
+  if (files.length > 8) {
+    toast('Escolha até oito arquivos de cada vez.', true);
+    return;
+  }
+  if (!await confirmReplace()) return;
+  setBusy('Lendo arquivo…');
+  toast('Gerando ou reabrindo o mapa…', false, true);
+  try {
+    const imports = [];
+    for (const file of files) imports.push(await importFile(file, onlyMap));
+    if (imports.length === 1) {
+      replace(imports[0].root, imports[0].restored);
+      toast(imports[0].restored ? 'PDF reaberto. Você pode continuar editando.' : 'Mapa gerado. Clique em um tópico para editar.');
+    } else {
+      const combined = topic('Materiais de estudo', imports.map(({ root }) => root));
+      const entries = [...indexTree(combined).values()];
+      if (entries.length > MAX_NODES || entries.some(entry => entry.depth > MAX_DEPTH)) {
+        throw new Error('O mapa combinado ficou grande demais. Importe menos arquivos por vez.');
+      }
+      replace(combined);
+      toast('Mapa criado com ' + files.length + ' arquivos.');
+    }
+  } catch (error) {
+    toast(error.message || 'Não foi possível importar o arquivo.', true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+for (const [color, value] of PALETTE.entries()) {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = 'swatch';
+  swatch.dataset.color = color;
+  swatch.title = value.name;
+  swatch.setAttribute('aria-label', value.name);
+  swatch.style.setProperty('--swatch', value.accent);
+  $('colors').append(swatch);
+}
+$('colors').addEventListener('click', event => {
+  const swatch = event.target.closest('[data-color]');
+  if (!swatch) return;
+  const { node } = indexed.get(selected);
+  const color = Number(swatch.dataset.color);
+  update(() => { node.color = node.color === color ? null : color; });
+});
+$('parent-topic').addEventListener('change', event => {
+  const { node, parent } = indexed.get(selected);
+  const target = indexed.get(event.target.value).node;
+  update(() => {
+    parent.children.splice(parent.children.indexOf(node), 1);
+    target.children.push(node);
+  });
+});
+$('topic-text').addEventListener('input', event => {
+  if (!editedThisFocus) {
+    snapshot();
+    editedThisFocus = true;
+  }
+  indexed.get(selected).node.text = event.target.value;
+  persist();
+  renderHeader();
+  renderDiagram();
+});
+$('topic-text').addEventListener('blur', () => { editedThisFocus = false; });
+$('topic-text').addEventListener('keydown', event => {
+  if (event.key === 'Escape') focusNode();
+});
+diagram.addEventListener('click', event => {
+  const node = event.target.closest('.node');
+  if (node) select(node.dataset.id);
+});
+diagram.addEventListener('dblclick', event => {
+  if (!event.target.closest('.node')) return;
+  $('topic-text').focus();
+  $('topic-text').select();
+});
+diagram.addEventListener('keydown', event => {
+  if (!event.target.closest('.node') || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'Insert' || event.key === 'Enter' || event.key === 'Delete' || event.key === 'F2') {
+    event.preventDefault();
+    if (event.key === 'Insert') add(true);
+    if (event.key === 'Enter') add(selected === root.id);
+    if (event.key === 'Delete') remove();
+    if (event.key === 'F2') $('topic-text').focus();
+  } else if (event.key.startsWith('Arrow')) {
+    const list = [...indexed.keys()];
+    const step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1;
+    const index = list.indexOf(selected) + step;
+    if (list[index]) {
+      event.preventDefault();
+      select(list[index]);
+      focusNode();
+    }
+  }
+});
+
+$('add-child').addEventListener('click', () => add(true));
+$('add-sibling').addEventListener('click', () => add(false));
+$('delete').addEventListener('click', remove);
+$('undo').addEventListener('click', () => history(before, after));
+$('redo').addEventListener('click', () => history(after, before));
+document.addEventListener('keydown', event => {
+  if (busy || !(event.ctrlKey || event.metaKey) || event.altKey || event.target.matches('textarea, input, select')) return;
+  if (event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    if (event.shiftKey) history(after, before);
+    else history(before, after);
+  } else if (event.key.toLowerCase() === 'y') {
+    event.preventDefault();
+    history(after, before);
+  }
+});
+$('zoom-in').addEventListener('click', () => setZoom(Math.max(zoom * 1.2, zoom + .03)));
+$('zoom-out').addEventListener('click', () => setZoom(zoom / 1.2));
+$('fit').addEventListener('click', () => fitMap());
+
+$('import').addEventListener('click', () => $('source-file').click());
+$('open').addEventListener('click', () => $('map-file').click());
+$('new').addEventListener('click', async () => {
+  if (!await confirmReplace()) return;
+  replace(topic('Ideia central'));
+  $('topic-text').focus({ preventScroll: true });
+  $('topic-text').select();
+});
+for (const id of ['source-file', 'map-file']) {
+  $(id).addEventListener('change', event => {
+    const files = [...event.target.files];
+    event.target.value = '';
+    openFiles(files, id === 'map-file');
+  });
+}
+window.addEventListener('dragover', event => {
+  if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+});
+window.addEventListener('drop', event => {
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  openFiles([...event.dataTransfer.files], false);
+});
+
+$('export').addEventListener('click', async () => {
+  const snapshot = structuredClone(root);
+  const rendered = drawing;
+  setBusy('Preparando PDF…');
+  try {
+    const blob = await exportPdf(snapshot, rendered);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = (snapshot.text.trim().replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 80).trim() || 'mapa-mental') + '.pdf';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    saved = JSON.stringify(snapshot);
+    persist();
+    toast('PDF salvo com os dados para reabrir e editar.');
+  } catch (error) {
+    toast(error.message || 'Não foi possível salvar o PDF.', true);
+  } finally {
+    setBusy(false);
+  }
+});
+
+await Promise.allSettled([document.fonts.load(nodeFont(true)), document.fonts.load(nodeFont(false))]);
+render();
+fitMap(true);
+new ResizeObserver(applyZoom).observe(viewport);

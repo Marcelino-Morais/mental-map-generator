@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f8f5" />
+    <meta name="description" content="Crie, edite e salve mapas mentais em PDF diretamente no navegador." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23136449'/%3E%3Cpath d='M16 12v5m-8 4v-4h16v4M13 6h6v6h-6zm-8 15h6v6H5zm16 0h6v6h-6z' stroke='white' stroke-width='1.7' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+    <title>Clareia — Mapas mentais</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a href="./" class="brand" aria-label="Clareia, início"><span class="brand-icon" data-icon="network"></span> Clareia</a>
+        <a class="repo-link" href="https://github.com/Marcelino-Morais/mental-map-generator" target="_blank" rel="noopener noreferrer"><span data-icon="github"></span> GitHub</a>
+      </div>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <h1 id="title">Mapas mentais</h1>
+        <p>Organize suas ideias e materiais de estudo em um mapa que você pode editar.</p>
+        <div class="actions">
+          <button class="action featured" id="import"><span class="action-icon" data-icon="upload"></span><span><strong>Gerar de arquivo</strong><small>PDF, DOCX, TXT ou Markdown</small></span><span class="action-end" data-icon="chevron"></span></button>
+          <button class="action" id="new"><span class="action-icon" data-icon="plus"></span><span><strong>Criar do zero</strong><small>Comece com uma ideia central</small></span><span class="action-end" data-icon="chevron"></span></button>
+          <button class="action" id="open"><span class="action-icon" data-icon="folder"></span><span><strong>Reabrir mapa</strong><small>Continue editando um PDF do Clareia</small></span><span class="action-end" data-icon="chevron"></span></button>
+        </div>
+        <input hidden id="source-file" type="file" multiple accept=".pdf,.docx,.txt,.md,.markdown" />
+        <input hidden id="map-file" type="file" accept=".pdf,application/pdf" />
+      </section>
+      <section class="editor" aria-label="Editor de mapa mental">
+        <div class="editor-head">
+          <div class="editor-title"><span class="editor-mark" data-icon="network"></span><div><h2 id="map-title"></h2><p id="map-status"></p></div></div>
+          <div class="toolbar">
+            <div class="history">
+              <button class="icon-button" id="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><span data-icon="undo"></span></button>
+              <button class="icon-button" id="redo" title="Refazer (Ctrl+Shift+Z)" aria-label="Refazer"><span data-icon="redo"></span></button>
+            </div>
+            <button class="primary" id="export"><span data-icon="download"></span> Salvar PDF</button>
+          </div>
+        </div>
+        <div class="workspace">
+          <div class="canvas-wrap">
+            <div id="viewport" class="viewport" role="region" aria-label="Área do mapa mental" tabindex="0">
+              <div id="diagram" class="diagram"></div>
+            </div>
+            <div class="zoom" aria-label="Controles de zoom">
+              <button class="icon-button" id="zoom-out" title="Reduzir zoom" aria-label="Reduzir zoom"><span data-icon="minus"></span></button>
+              <output id="zoom-value" aria-label="Nível de zoom"></output>
+              <button class="icon-button" id="zoom-in" title="Aumentar zoom" aria-label="Aumentar zoom"><span data-icon="plus"></span></button>
+              <button class="icon-button fit" id="fit" title="Enquadrar mapa" aria-label="Enquadrar mapa"><span data-icon="fit"></span></button>
+            </div>
+          </div>
+          <aside class="inspector" aria-labelledby="inspector-title">
+            <h3 id="inspector-title">Editar tópico</h3>
+            <label for="topic-text">Texto do tópico</label>
+            <textarea id="topic-text" rows="3" maxlength="240"></textarea>
+            <div id="position-field">
+              <label for="parent-topic">Mover para</label>
+              <select id="parent-topic"></select>
+            </div>
+            <div id="color-field">
+              <p class="field-label" id="color-label">Cor do ramo</p>
+              <div id="colors" class="colors" role="group" aria-labelledby="color-label"></div>
+            </div>
+            <div class="topic-actions">
+              <button class="secondary" id="add-child"><span data-icon="plus"></span> Adicionar subtópico</button>
+              <button class="secondary" id="add-sibling"><span data-icon="branch"></span> Adicionar tópico irmão</button>
+              <button class="quiet danger" id="delete"><span data-icon="trash"></span> Excluir tópico</button>
+            </div>
+          </aside>
+        </div>
+        <div class="editor-footer">
+          <span><span data-icon="mouse"></span> Clique em um tópico para editar</span>
+          <span><kbd>Insert</kbd> Subtópico <kbd>Enter</kbd> Tópico irmão</span>
+        </div>
+      </section>
+      <footer class="site-footer"><span data-icon="shield"></span> Seus arquivos são processados neste navegador.</footer>
+    </main>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <dialog id="replace-dialog">
+      <form method="dialog">
+        <h2>Substituir o mapa atual?</h2>
+        <p>Salve o mapa em PDF se quiser continuar editando depois.</p>
+        <div><button class="secondary" value="cancel" autofocus>Cancelar</button><button class="primary" value="replace">Substituir</button></div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>
