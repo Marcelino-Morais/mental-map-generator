@@ -32,7 +32,7 @@ async function readPdf(file, onlyMap) {
     if (attachmentId) {
       try {
         const data = await pdf.getAttachmentContent(attachmentId);
-        if (!data || data.byteLength > MAX_MAP_IMAGE_DATA + 500_000) throw new Error();
+        if (!data || data.byteLength > MAX_FILE) throw new Error();
         const saved = JSON.parse(new TextDecoder().decode(data));
         if (saved.version !== 1 || saved.format !== 'clareia') throw new Error();
         return { root: validateMap(saved.root), style: MAP_STYLES.includes(saved.style) ? saved.style : DEFAULT_STYLE };

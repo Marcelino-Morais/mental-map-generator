@@ -1,5 +1,6 @@
 export const MAX_NODES = 180;
 export const MAX_DEPTH = 8;
+export const MAX_TOPIC_TEXT = 500;
 export const DEFAULT_STYLE = 'radial';
 export const MAP_STYLES = ['radial', 'cascade', 'outline', 'tree', 'boards'];
 export const MAX_IMAGE_DATA = 180_000;
@@ -17,6 +18,18 @@ export function topic(text, children = [], color = null) {
   return { id: crypto.randomUUID(), text, color, children };
 }
 
+export function topicTextLength(text) {
+  return (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+}
+
+export function topicTextBoundary(text, limit = MAX_TOPIC_TEXT) {
+  let count = 0;
+  for (const character of text.matchAll(/[\p{L}\p{N}]/gu)) {
+    if (count++ === limit) return character.index;
+  }
+  return text.length;
+}
+
 export function example() {
   return topic('Aprendizagem ativa', [
     topic('Entender', [topic('Explique com suas palavras'), topic('Conecte ideias novas')], 0),
@@ -31,7 +44,7 @@ export function validateMap(root) {
   let imageData = 0;
   function visit(node, depth) {
     if (!node || typeof node !== 'object' || typeof node.id !== 'string' || node.id.length > 64 ||
-        ids.has(node.id) || typeof node.text !== 'string' || node.text.length > 240 ||
+        ids.has(node.id) || typeof node.text !== 'string' || topicTextBoundary(node.text) !== node.text.length ||
         !Array.isArray(node.children) || depth > MAX_DEPTH || ids.size >= MAX_NODES ||
         !(node.color === null || (Number.isInteger(node.color) && PALETTE[node.color]))) {
       throw new Error('O PDF contém um mapa que não é compatível com esta versão do Clareia.');
@@ -109,7 +122,8 @@ export function layout(root, context, style = DEFAULT_STYLE) {
   const boards = style === 'boards';
 
   function prepare(node, depth, color) {
-    const width = outline || (boards && !depth) ? 320 : node.image ? 282 : boards ? 246 : depth ? NODE_WIDTH : ROOT_WIDTH;
+    const baseWidth = outline || (boards && !depth) ? 320 : node.image ? 282 : boards ? 246 : depth ? NODE_WIDTH : ROOT_WIDTH;
+    const width = Math.max(baseWidth, node.text.length > 300 ? 320 : node.text.length > 150 ? 240 : 0);
     widthsByDepth[depth] = Math.max(widthsByDepth[depth] ?? 0, width);
     const theme = depth ? PALETTE[node.color ?? color] : ROOT;
     context.font = nodeFont(!depth);

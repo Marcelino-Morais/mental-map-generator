@@ -181,6 +181,7 @@ body:has(.editor.is-fullscreen) :is(.site-header, .intro, .site-footer) { visibi
 .inspector label, .field-label { display: block; color: var(--muted); font-size: .875rem; font-weight: 600; margin: 0 0 7px; }
 .inspector textarea, .inspector select { width: 100%; padding: 8px; border: 1px solid var(--input-line); border-radius: 8px; color: var(--ink); background: var(--surface); }
 .inspector textarea { display: block; resize: vertical; min-height: 70px; max-height: 165px; line-height: 1.35; }
+.topic-count { margin: 6px 0 0; color: var(--muted); font-size: .81rem; }
 #position-field, #color-field { margin-top: 14px; }
 .colors { display: flex; flex-wrap: wrap; gap: 7px; }
 .swatch { width: 26px; height: 26px; border-radius: 50%; background: var(--swatch); border: 2px solid white; box-shadow: 0 0 0 1px var(--swatch-ring); }

@@ -22,7 +22,7 @@ import trash from 'lucide-static/icons/trash-2.svg?raw';
 import undo from 'lucide-static/icons/undo-2.svg?raw';
 import upload from 'lucide-static/icons/upload.svg?raw';
 import workflow from 'lucide-static/icons/workflow.svg?raw';
-import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_MAP_IMAGE_DATA, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
+import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_MAP_IMAGE_DATA, MAX_NODES, MAX_TOPIC_TEXT, nodeFont, PALETTE, topic, topicTextBoundary, topicTextLength, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
 
 const icons = { boards, branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
@@ -319,6 +319,7 @@ function moveBranch({ node, parent }, destination, index = destination.children.
 function renderInspector() {
   const { node, parent, depth } = indexed.get(selected);
   $('topic-text').value = node.text;
+  renderTopicCount(node.text);
   $('open-image').hidden = !node.image;
   $('position-field').hidden = !parent;
   $('color-field').hidden = !parent;
@@ -471,16 +472,42 @@ $('parent-topic').addEventListener('change', event => {
   const target = indexed.get(event.target.value);
   if (source.parent && target && acceptsBranch(target, branchLimits(source.node))) moveBranch(source, target.node);
 });
-$('topic-text').addEventListener('input', event => {
+function renderTopicCount(text) {
+  $('topic-count').textContent = `${topicTextLength(text)}/${MAX_TOPIC_TEXT} letras e números`;
+}
+
+function updateTopicText() {
+  const field = $('topic-text');
+  const { node } = indexed.get(selected);
+  const value = field.value;
+  if (topicTextBoundary(value) !== value.length) {
+    const cursor = field.selectionStart;
+    let start = 0;
+    while (start < cursor && value[start] === node.text[start]) start++;
+    const prefix = value.slice(0, start);
+    const suffix = value.slice(cursor);
+    const budget = MAX_TOPIC_TEXT - topicTextLength(prefix + suffix);
+    const insertion = value.slice(start, cursor);
+    const kept = insertion.slice(0, topicTextBoundary(insertion, Math.max(0, budget)));
+    field.value = budget >= 0 ? prefix + kept + suffix : value.slice(0, topicTextBoundary(value));
+    field.setSelectionRange(start + kept.length, start + kept.length);
+  }
+  renderTopicCount(field.value);
+  if (node.text === field.value) return;
   if (!editedThisFocus) {
     snapshot();
     editedThisFocus = true;
   }
-  indexed.get(selected).node.text = event.target.value;
+  node.text = field.value;
   persist();
   renderHeader();
   renderDiagram();
+}
+
+$('topic-text').addEventListener('input', event => {
+  if (!event.isComposing) updateTopicText();
 });
+$('topic-text').addEventListener('compositionend', updateTopicText);
 $('topic-text').addEventListener('blur', () => { editedThisFocus = false; });
 $('topic-text').addEventListener('keydown', event => {
   if (event.key === 'Escape') focusNode();

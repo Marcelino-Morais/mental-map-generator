@@ -1,11 +1,29 @@
-import { MAX_DEPTH, MAX_NODES, topic } from './map.js';
+import { MAX_DEPTH, MAX_NODES, topic, topicTextBoundary } from './map.js';
 
 const STOP = new Set(('a à ao aos as às com como da das de dela dele do dos e é ela ele em entre era essa esse esta este eu foi há isso isto já mais mas me menos muito na nas no nos nós o os ou para pelas pelo por porque qual quando que quem se sem ser seu seus sua suas são sobre também tem ter toda todos um uma uns vai você the and are for from has have how into its not that their them these they this was were what when where which who will with you').split(' '));
 const clean = line => line.replace(/[\t ]+/g, ' ').trim();
-const shorten = (text, max) => text.length <= max ? text : text.slice(0, max - 1).replace(/\s+\S*$/, '') + '…';
 const words = text => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length > 2 && !STOP.has(word) && !/^\d+$/.test(word));
 const heading = /^\s*(#{1,6})[ \t]+(.+?)\s*#*\s*$/;
 const bullet = /^([ \t]*)(?:[-+*•]|\d+[.)])\s+(.+)$/;
+const exerciseHeading = /^(?:exercício|questão)\s+\d+\b/iu;
+const exerciseItem = /(?:(?<=[.;:])\s+|\n[ \t]*)(?=(?:\([a-z]\)|[a-z]\))\s+)/iu;
+const segmenter = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
+
+function topicChunks(text) {
+  let rest = text.trim();
+  const chunks = [];
+  let end = topicTextBoundary(rest);
+  while (end < rest.length) {
+    const prefix = rest.slice(0, end);
+    const boundary = prefix.search(/\s+\S*$/u);
+    const split = boundary > end / 2 ? boundary : end;
+    chunks.push(rest.slice(0, split).trimEnd());
+    rest = rest.slice(split).trimStart();
+    end = topicTextBoundary(rest);
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
 
 function distinct(items) {
   const seen = new Set();
@@ -17,8 +35,11 @@ function distinct(items) {
   });
 }
 
-function sentences(text) {
-  const segmenter = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
+function sentences(text, exercise = false) {
+  if (exercise) {
+    return text.split(/\n\s*\n/).flatMap(paragraph => paragraph.split(exerciseItem).flatMap(part =>
+      [...segmenter.segment(clean(part.replace(/\n/g, ' ')))].map(({ segment }) => segment.trim()).filter(Boolean)));
+  }
   return distinct(text.split(/\n\s*\n/).flatMap(paragraph =>
     [...segmenter.segment(clean(paragraph))].map(({ segment }) => segment.trim())
   )).filter(line => words(line).length >= 3);
@@ -42,24 +63,27 @@ function parseStructure(lines, title, figures) {
   const first = lines.findIndex(line => clean(line));
   const firstGuess = lines[first]?.match(heading);
   const loneTop = firstGuess?.[1] === '#' && lines.filter(line => /^\s*#\s/.test(line)).length === 1;
-  const root = topic(shorten(loneTop ? clean(firstGuess[2]) : title, 110));
+  const [rootLabel, ...titleContinuation] = topicChunks(loneTop ? clean(firstGuess[2]) : title);
+  const root = topic(rootLabel ?? title);
   const stack = [{ node: root, level: 0 }];
   let section = stack[0];
   let current = root;
   const bullets = [];
   const paragraphs = new Map();
+  const exercises = new Set();
   let remaining = MAX_NODES - 1;
   let remainingFigures = figures.size;
 
   function add(parent, text, image) {
-    if (remaining <= remainingFigures || !clean(text)) return parent;
-    remaining--;
-    const node = topic(shorten(clean(text), 150));
-    if (image) node.image = image;
-    parent.children.push(node);
-    return node;
+    const pieces = topicChunks(clean(text)).slice(0, remaining - remainingFigures);
+    const entries = pieces.map(piece => topic(piece));
+    if (image && entries.length) entries[0].image = image;
+    remaining -= entries.length;
+    parent.children.push(...entries);
+    return entries[0] ?? parent;
   }
 
+  titleContinuation.forEach(line => add(root, line));
   for (let index = 0; index < lines.length; index++) {
     const figure = figures.get(index);
     if (figure) {
@@ -74,7 +98,9 @@ function parseStructure(lines, title, figures) {
     if (matchHeading) {
       const level = matchHeading[1].length;
       while (stack.length > 1 && stack.at(-1).level >= level) stack.pop();
-      section = { node: add(stack.at(-1).node, matchHeading[2]), level };
+      const parent = stack.at(-1).node;
+      section = { node: add(parent, matchHeading[2]), level };
+      if (section.node !== parent && exerciseHeading.test(matchHeading[2])) exercises.add(section.node);
       stack.push(section);
       current = section.node;
       bullets.length = 0;
@@ -89,9 +115,12 @@ function parseStructure(lines, title, figures) {
       paragraphs.set(current, parts);
     }
   }
+  for (const exercise of exercises) {
+    for (const line of sentences(paragraphs.get(exercise)?.join('\n') ?? '', true)) add(exercise, line);
+  }
   const populate = (node, depth) => {
     node.children.forEach(child => populate(child, depth + 1));
-    if (depth >= MAX_DEPTH) return;
+    if (depth >= MAX_DEPTH || exercises.has(node)) return;
     const source = paragraphs.get(node)?.join('\n') ?? '';
     const details = sentences(source);
     if (!details.length && clean(source)) details.push(clean(source));
@@ -101,7 +130,7 @@ function parseStructure(lines, title, figures) {
   return root;
 }
 
-function clusterTopics(lines) {
+function clusterTopics(lines, limit) {
   const tokens = lines.map(words);
   const counts = new Map();
   for (const chunk of tokens) {
@@ -109,21 +138,30 @@ function clusterTopics(lines) {
   }
   const clusters = [];
   const unused = new Set(lines.map((_, index) => index));
+  let remaining = limit;
+  function detailTopics(details) {
+    const entries = details.flatMap(topicChunks).slice(0, remaining).map(line => topic(line));
+    remaining -= entries.length;
+    return entries;
+  }
   for (const [word, count] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
-    if (count < 2 || clusters.length >= 6) break;
+    if (count < 2 || clusters.length >= 6 || remaining < 2) break;
     const members = [...unused].filter(index => tokens[index].includes(word));
     if (members.length < 2) continue;
     const chosen = rankTopics(members.map(index => lines[index]), 4);
     for (const index of members) {
       if (chosen.includes(lines[index])) unused.delete(index);
     }
-    const label = shorten(word[0].toUpperCase() + word.slice(1), 110);
-    clusters.push(topic(label, chosen.map(line => topic(shorten(line, 150)))));
+    const label = topicChunks(word[0].toUpperCase() + word.slice(1))[0];
+    remaining--;
+    clusters.push(topic(label, detailTopics(chosen)));
   }
-  const other = rankTopics([...unused].map(index => lines[index]), clusters.length ? 4 : 8)
-    .map(line => topic(shorten(line, 150)));
-  if (!clusters.length) return other;
-  if (other.length) clusters.push(topic('Outros pontos', other));
+  const other = rankTopics([...unused].map(index => lines[index]), clusters.length ? 4 : 8);
+  if (!clusters.length) return detailTopics(other);
+  if (other.length && remaining > 1) {
+    remaining--;
+    clusters.push(topic('Outros pontos', detailTopics(other)));
+  }
   return clusters;
 }
 
@@ -134,10 +172,11 @@ export function generateMap(text, filename, figures = new Map()) {
   const importedFigures = new Map([...figures].filter(([index]) => index < lines.length));
   if (lines.some(line => heading.test(line) || bullet.test(line))) return parseStructure(lines, name, importedFigures);
   const details = sentences(lines.join('\n'));
-  const branches = details.length ? clusterTopics(details) :
-    distinct(lines.map(clean)).slice(0, 8).map(line => topic(shorten(line, 150)));
+  const limit = MAX_NODES - 1 - importedFigures.size;
+  const branches = details.length ? clusterTopics(details, limit) :
+    distinct(lines.map(clean)).slice(0, 8).flatMap(topicChunks).slice(0, limit).map(line => topic(line));
   for (const { text, image } of importedFigures.values()) {
-    branches.push({ ...topic(shorten(text, 150)), image });
+    branches.push({ ...topic(topicChunks(text)[0] ?? 'Imagem'), image });
   }
-  return topic(shorten(name, 110), branches);
+  return topic(topicChunks(name)[0], branches);
 }

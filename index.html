@@ -64,7 +64,8 @@
           <aside class="inspector" aria-labelledby="inspector-title">
             <h3 id="inspector-title">Editar tópico</h3>
             <label for="topic-text">Texto do tópico</label>
-            <textarea id="topic-text" rows="3" maxlength="240"></textarea>
+            <textarea id="topic-text" rows="3" aria-describedby="topic-count"></textarea>
+            <p id="topic-count" class="topic-count"></p>
             <button class="secondary" id="open-image" type="button" hidden>Ampliar imagem</button>
             <div id="position-field">
               <label for="parent-topic">Mover para</label>

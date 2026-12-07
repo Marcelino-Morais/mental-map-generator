@@ -2,6 +2,7 @@ const partHeading = /^(?:parte|capítulo|seção|part|chapter|section)\s+(?:\d+|
 const numberedHeading = /^\d+(?:\.\d+)+\s+\p{Lu}/u;
 const numberedLesson = /^\d+[.)]\s+(?:aula|lição|lesson|módulo|unidade)\b/i;
 const namedHeading = /^[^\p{L}\d]*(?:questão|exercício|dica|resolução da questão)\s+\d+\b/iu;
+const inlineExercise = /^((?:questão|exercício)\s+\d+\s*\([^)]*\)\s*:)[ \t]+(.+)$/iu;
 const headingLabel = /^\p{Lu}[^:=?!]{10,95}:$/u;
 const listItem = /^(?:[-+*•]|\d+[.)])\s+/;
 const pageNumber = /^(?:(?:página|page)\s+)?\d+(?:\s*(?:\/|de|of)\s*\d+)?$/i;
@@ -89,17 +90,23 @@ export function pdfOutline(pages) {
       const wraps = explicitPart && next && !next.image && next.page === line.page && Math.abs(next.x - line.x) < 4 &&
         Math.abs(next.size - line.size) < .15 && line.y > next.y && line.y - next.y < line.size * 1.6 &&
         !partHeading.test(next.text) && (line.endX - line.x > line.pageWidth * .65 || next.text.startsWith('('));
-      const title = wraps ? line.text + ' ' + next.text : line.text;
+      const exercise = line.text.match(inlineExercise);
+      const title = exercise?.[1] ?? (wraps ? line.text + ' ' + next.text : line.text);
       if (wraps) i++;
       result.push((label && !explicitPart && !explicitSection && !isHeading(line) &&
         line.text !== line.text.toUpperCase() ? '#### ' : level) + title);
       lastIndent = 0;
+      if (exercise) {
+        result.push(exercise[2]);
+        previous = { ...line, text: exercise[2], kind: 'body' };
+        continue;
+      }
     } else if (list) {
       const indent = Math.min(4, Math.max(0, Math.round((line.x - left) / 10)));
       result.push('  '.repeat(indent) + line.text);
       lastIndent = indent;
     } else if (close && previous.kind !== 'heading' && !/[.!?:]$/.test(previous.text) &&
-               (previous.endX - previous.x > line.pageWidth * .35 || /^[=)\]]/.test(line.text))) {
+               (previous.endX - previous.x > line.pageWidth * .35 || /^(?:\p{Ll}|[=)\]])/u.test(line.text))) {
       result[result.length - 1] += ' ' + line.text;
     } else {
       if (previous?.kind !== 'heading' && !close) result.push('');
