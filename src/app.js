@@ -13,6 +13,7 @@ import moon from 'lucide-static/icons/moon.svg?raw';
 import mouse from 'lucide-static/icons/mouse-pointer-2.svg?raw';
 import network from 'lucide-static/icons/network.svg?raw';
 import outline from 'lucide-static/icons/list-tree.svg?raw';
+import panel from 'lucide-static/icons/panel-right.svg?raw';
 import plus from 'lucide-static/icons/plus.svg?raw';
 import redo from 'lucide-static/icons/redo-2.svg?raw';
 import shield from 'lucide-static/icons/shield-check.svg?raw';
@@ -25,7 +26,7 @@ import workflow from 'lucide-static/icons/workflow.svg?raw';
 import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_MAP_IMAGE_DATA, MAX_NODES, MAX_TOPIC_TEXT, nodeFont, PALETTE, topic, topicTextBoundary, topicTextLength, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
 
-const icons = { boards, branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
+const icons = { boards, branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, panel, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
 const $ = id => document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(element => {
   element.setAttribute('aria-hidden', 'true');
@@ -49,14 +50,18 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]').content = dark ? '#101815' : '#f5f7f4';
 }
 
-themeButton.addEventListener('click', () => {
-  preferredTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+function selectTheme(theme) {
+  preferredTheme = theme;
   try {
     localStorage.setItem(themeKey, preferredTheme);
   } catch {
     // The current preference is already held in memory.
   }
   applyTheme();
+}
+
+themeButton.addEventListener('click', () => {
+  selectTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 });
 systemTheme.addEventListener('change', applyTheme);
 applyTheme();
@@ -67,6 +72,9 @@ const fullscreen = $('fullscreen');
 const stylePanel = $('map-styles');
 const viewport = $('viewport');
 const diagram = $('diagram');
+const inspector = $('topic-inspector');
+const inspectorToggle = $('inspector-toggle');
+const inspectorKey = 'clareia-inspector';
 const dragPreview = $('drag-preview');
 const context = document.createElement('canvas').getContext('2d');
 let root = example();
@@ -248,6 +256,33 @@ function centerSelection() {
   viewport.scrollTop = diagram.firstElementChild.offsetTop + center.y * zoom - viewport.clientHeight / 2;
 }
 
+function setInspectorExpanded(expanded) {
+  inspector.hidden = !expanded;
+  inspectorToggle.setAttribute('aria-expanded', String(expanded));
+  const action = expanded ? 'Recolher painel de edição' : 'Abrir painel de edição';
+  inspectorToggle.setAttribute('aria-label', action);
+  inspectorToggle.title = action;
+}
+
+function toggleInspector(expanded) {
+  if (!drawing || expanded === !inspector.hidden) return;
+  const sheet = diagram.firstElementChild;
+  const x = viewport.scrollLeft + viewport.clientWidth / 2 - sheet.offsetLeft;
+  const y = viewport.scrollTop + viewport.clientHeight / 2 - sheet.offsetTop;
+  setInspectorExpanded(expanded);
+  applyZoom();
+  viewport.scrollLeft = sheet.offsetLeft + x - viewport.clientWidth / 2;
+  viewport.scrollTop = sheet.offsetTop + y - viewport.clientHeight / 2;
+  try { localStorage.setItem(inspectorKey, expanded ? 'open' : 'closed'); } catch { /* Storage is optional. */ }
+}
+
+function focusTopicText(selectText = false) {
+  toggleInspector(true);
+  const field = $('topic-text');
+  field.focus({ preventScroll: true });
+  if (selectText) field.select();
+}
+
 function resetZoom() {
   panSpace = { left: 0, right: 0, top: 0, bottom: 0 };
   applyZoom();
@@ -375,7 +410,7 @@ function add(child) {
     selected = entry.id;
   });
   focusNode();
-  $('topic-text').focus({ preventScroll: true });
+  focusTopicText();
 }
 
 function remove() {
@@ -428,8 +463,9 @@ async function openFiles(files, onlyMap) {
     const imports = [];
     for (const file of files) imports.push(await importFile(file, onlyMap));
     if (imports.length === 1) {
-      const { root, restored, style } = imports[0];
+      const { root, restored, style, theme } = imports[0];
       replace(root, restored, style);
+      if (theme) selectTheme(theme);
       toast(imports[0].restored ? 'PDF reaberto. Você pode continuar editando.' : 'Mapa gerado. Clique em um tópico para editar.');
     } else {
       const combined = topic('Materiais de estudo', imports.map(({ root }) => root));
@@ -527,8 +563,7 @@ diagram.addEventListener('click', event => {
 });
 diagram.addEventListener('dblclick', event => {
   if (!event.target.closest('.node')) return;
-  $('topic-text').focus();
-  $('topic-text').select();
+  focusTopicText(true);
 });
 
 function endGesture() {
@@ -669,7 +704,7 @@ diagram.addEventListener('keydown', event => {
     if (event.key === 'Insert') add(true);
     if (event.key === 'Enter') add(selected === root.id);
     if (event.key === 'Delete') remove();
-    if (event.key === 'F2') $('topic-text').focus();
+    if (event.key === 'F2') focusTopicText();
   } else if (event.key.startsWith('Arrow')) {
     const list = [...indexed.keys()];
     const step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1;
@@ -732,6 +767,7 @@ document.addEventListener('keydown', event => {
 });
 
 fullscreen.addEventListener('click', toggleFullscreen);
+inspectorToggle.addEventListener('click', () => toggleInspector(inspector.hidden));
 document.addEventListener('fullscreenchange', renderFullscreen);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && gesture) {
@@ -761,8 +797,7 @@ $('open').addEventListener('click', () => $('map-file').click());
 $('new').addEventListener('click', async () => {
   if (!await confirmReplace()) return;
   replace(topic('Ideia central'));
-  $('topic-text').focus({ preventScroll: true });
-  $('topic-text').select();
+  focusTopicText(true);
 });
 for (const id of ['source-file', 'map-file']) {
   $(id).addEventListener('change', event => {
@@ -783,11 +818,17 @@ window.addEventListener('drop', event => {
 $('export').addEventListener('click', async () => {
   const snapshot = structuredClone(root);
   const style = mapStyle;
+  const theme = document.documentElement.dataset.theme;
+  const background = getComputedStyle(viewport).backgroundColor;
+  const palette = new Map([...diagram.querySelectorAll('.node')].map(element => {
+    const colors = getComputedStyle(element);
+    return [element.dataset.id, { fill: colors.backgroundColor, border: colors.borderTopColor, ink: colors.color }];
+  }));
   const savedMap = serializeMap();
   const rendered = drawing;
   setBusy('Preparando PDF…');
   try {
-    const blob = await exportPdf(snapshot, rendered, style);
+    const blob = await exportPdf(snapshot, rendered, { style, theme, background, palette });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -807,6 +848,7 @@ $('export').addEventListener('click', async () => {
 });
 
 await Promise.allSettled([document.fonts.load(nodeFont(true)), document.fonts.load(nodeFont(false))]);
+try { setInspectorExpanded(localStorage.getItem(inspectorKey) !== 'closed'); } catch { /* Storage is optional. */ }
 render();
 resetZoom();
 new ResizeObserver(applyZoom).observe(viewport);

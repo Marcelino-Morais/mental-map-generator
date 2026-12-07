@@ -34,6 +34,7 @@
         <div class="editor-head">
           <div class="editor-title"><span class="editor-mark" data-icon="network"></span><div><h2 id="map-title"></h2><p id="map-status"></p></div></div>
           <div class="toolbar">
+            <button class="icon-button" id="inspector-toggle" type="button" aria-controls="topic-inspector" aria-expanded="true" aria-label="Recolher painel de edição" title="Recolher painel de edição"><span data-icon="panel"></span></button>
             <div class="history">
               <button class="icon-button" id="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><span data-icon="undo"></span></button>
               <button class="icon-button" id="redo" title="Refazer (Ctrl+Shift+Z)" aria-label="Refazer"><span data-icon="redo"></span></button>
@@ -61,7 +62,7 @@
               <button class="quiet fullscreen" id="fullscreen" type="button"><span data-icon="expand"></span><span data-icon="shrink"></span><span id="fullscreen-label">Tela inteira</span></button>
             </div>
           </div>
-          <aside class="inspector" aria-labelledby="inspector-title">
+          <aside class="inspector" id="topic-inspector" aria-labelledby="inspector-title">
             <h3 id="inspector-title">Editar tópico</h3>
             <label for="topic-text">Texto do tópico</label>
             <textarea id="topic-text" rows="3" aria-describedby="topic-count"></textarea>

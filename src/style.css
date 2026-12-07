@@ -132,6 +132,8 @@ h1 { margin: 0; font-size: clamp(2.5rem, 5vw, 4rem); letter-spacing: -.077em; li
 .map-styles input { position: absolute; opacity: 0; }
 .map-styles svg { width: 16px; height: 16px; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 255px; }
+.workspace:has(.inspector[hidden]) { grid-template-columns: minmax(0, 1fr); }
+#inspector-toggle { border-color: var(--line); }
 .canvas-wrap { min-width: 0; position: relative; }
 .viewport { height: clamp(425px, 56vh, 650px); overflow: auto; overflow-anchor: none; position: relative; user-select: none; background-color: var(--canvas); background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 18px 18px; }
 .viewport:focus-visible { outline-offset: -3px; }

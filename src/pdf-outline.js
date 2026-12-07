@@ -7,7 +7,7 @@ const headingLabel = /^\p{Lu}[^:=?!]{10,95}:$/u;
 const listItem = /^(?:[-+*•]|\d+[.)])\s+/;
 const pageNumber = /^(?:(?:página|page)\s+)?\d+(?:\s*(?:\/|de|of)\s*\d+)?$/i;
 
-export function extractPdfLines(page, items) {
+export function extractPdfLines(page, items, columnAware = false) {
   const [left, bottom, right, top] = page.view;
   const lines = [];
   for (const item of items) {
@@ -16,7 +16,7 @@ export function extractPdfLines(page, items) {
     const size = Math.max(1, item.height);
     const previous = lines.at(-1);
     if (previous && Math.abs(y - previous.y) <= Math.max(2, Math.min(size, previous.size) * .35) &&
-        x >= previous.x && x - previous.endX < Math.max(size * 4, 24)) {
+        x >= previous.x && x - previous.endX < (columnAware ? Math.max(size * 1.25, 12) : Math.max(size * 4, 24))) {
       const needsSpace = x - previous.endX > size * .2 && !/\s$/.test(previous.text) && !/^\s/.test(item.str);
       previous.text += (needsSpace ? ' ' : '') + item.str;
       previous.size = Math.max(previous.size, size);
