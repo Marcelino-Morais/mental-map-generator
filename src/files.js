@@ -1,5 +1,6 @@
 import { edgePoints, nodeFont, validateMap } from './map.js';
 import { generateMap } from './generate.js';
+import { extractPdfLines, pdfOutline } from './pdf-outline.js';
 
 const ATTACHMENT = 'clareia-mapa.json';
 const MAX_FILE = 30 * 1024 * 1024;
@@ -44,30 +45,10 @@ async function readPdf(file, onlyMap) {
     for (let number = 1; number <= pdf.numPages; number++) {
       const page = await pdf.getPage(number);
       const { items } = await page.getTextContent();
-      let previous = null;
-      let text = '';
-      for (const item of items) {
-        if (!('str' in item) || !item.str.trim()) {
-          if (item.hasEOL && !text.endsWith('\n')) text += '\n';
-          continue;
-        }
-        const y = item.transform[5];
-        const height = Math.max(1, item.height);
-        if (previous && Math.abs(y - previous.y) > Math.max(height / 2, 2)) {
-          const gap = Math.abs(y - previous.y);
-          if (!text.endsWith('\n')) text += '\n';
-          if (gap > 1.65 * Math.max(height, previous.height)) text += '\n';
-        } else if (text && !/\s$/.test(text)) {
-          text += ' ';
-        }
-        text += item.str;
-        if (item.hasEOL) text += '\n';
-        previous = { y, height };
-      }
-      pages.push(text.trim());
+      pages.push(extractPdfLines(page, items));
       page.cleanup();
     }
-    return { text: pages.join('\n\n') };
+    return { text: pdfOutline(pages) };
   } finally {
     await task.destroy();
   }

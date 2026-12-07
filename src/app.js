@@ -7,23 +7,54 @@ import fit from 'lucide-static/icons/maximize.svg?raw';
 import folder from 'lucide-static/icons/folder-open.svg?raw';
 import github from 'lucide-static/icons/code-xml.svg?raw';
 import minus from 'lucide-static/icons/minus.svg?raw';
+import moon from 'lucide-static/icons/moon.svg?raw';
 import mouse from 'lucide-static/icons/mouse-pointer-2.svg?raw';
 import network from 'lucide-static/icons/network.svg?raw';
 import plus from 'lucide-static/icons/plus.svg?raw';
 import redo from 'lucide-static/icons/redo-2.svg?raw';
 import shield from 'lucide-static/icons/shield-check.svg?raw';
+import sun from 'lucide-static/icons/sun.svg?raw';
 import trash from 'lucide-static/icons/trash-2.svg?raw';
 import undo from 'lucide-static/icons/undo-2.svg?raw';
 import upload from 'lucide-static/icons/upload.svg?raw';
 import { displayText, edgePoints, example, indexTree, layout, MAX_DEPTH, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
 
-const icons = { branch, chevron, download, fit, folder, github, minus, mouse, network, plus, redo, shield, trash, undo, upload };
+const icons = { branch, chevron, download, fit, folder, github, minus, moon, mouse, network, plus, redo, shield, sun, trash, undo, upload };
 const $ = id => document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(element => {
   element.setAttribute('aria-hidden', 'true');
   element.innerHTML = icons[element.dataset.icon];
 });
+
+const themeKey = 'clareia-theme';
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+const themeButton = $('theme-toggle');
+let preferredTheme;
+try {
+  preferredTheme = localStorage.getItem(themeKey);
+} catch {
+  // The theme can still be changed for this session.
+}
+
+function applyTheme() {
+  const dark = preferredTheme === 'dark' || (preferredTheme !== 'light' && systemTheme.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  themeButton.setAttribute('aria-pressed', String(dark));
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#101815' : '#f5f7f4';
+}
+
+themeButton.addEventListener('click', () => {
+  preferredTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  try {
+    localStorage.setItem(themeKey, preferredTheme);
+  } catch {
+    // The current preference is already held in memory.
+  }
+  applyTheme();
+});
+systemTheme.addEventListener('change', applyTheme);
+applyTheme();
 
 const storageKey = 'clareia-draft-v1';
 const viewport = $('viewport');
