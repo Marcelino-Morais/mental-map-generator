@@ -1,6 +1,7 @@
-import { DEFAULT_STYLE, edgePath, MAP_STYLES, nodeFont, validateMap } from './map.js';
+import { DEFAULT_STYLE, edgePath, MAP_STYLES, MAX_MAP_IMAGE_DATA, nodeFont, validateMap } from './map.js';
 import { generateMap } from './generate.js';
 import { extractPdfLines, pdfOutline } from './pdf-outline.js';
+import { insertPdfFigures, readPdfFigures } from './pdf-figures.js';
 
 const ATTACHMENT = 'clareia-mapa.json';
 const MAX_FILE = 30 * 1024 * 1024;
@@ -14,7 +15,7 @@ async function openPdf(file) {
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const task = pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false, useWasm: false, disableFontFace: true });
   try {
-    return { pdf: await task.promise, task };
+    return { pdf: await task.promise, task, ops: pdfjs.OPS };
   } catch (error) {
     await task.destroy();
     if (error.name === 'PasswordException') throw new Error('Remova a senha do PDF antes de abrir o arquivo.');
@@ -23,7 +24,7 @@ async function openPdf(file) {
 }
 
 async function readPdf(file, onlyMap) {
-  const { pdf, task } = await openPdf(file);
+  const { pdf, task, ops } = await openPdf(file);
   try {
     const attachments = await pdf.getAttachments();
     const attachmentId = [...(attachments ?? [])].find(([id, metadata]) =>
@@ -31,7 +32,7 @@ async function readPdf(file, onlyMap) {
     if (attachmentId) {
       try {
         const data = await pdf.getAttachmentContent(attachmentId);
-        if (!data || data.byteLength > 500_000) throw new Error();
+        if (!data || data.byteLength > MAX_MAP_IMAGE_DATA + 500_000) throw new Error();
         const saved = JSON.parse(new TextDecoder().decode(data));
         if (saved.version !== 1 || saved.format !== 'clareia') throw new Error();
         return { root: validateMap(saved.root), style: MAP_STYLES.includes(saved.style) ? saved.style : DEFAULT_STYLE };
@@ -42,13 +43,16 @@ async function readPdf(file, onlyMap) {
     if (onlyMap) throw new Error('Este PDF não tem um mapa editável do Clareia. Use “Gerar de arquivo” para extrair o texto.');
     if (pdf.numPages > MAX_PAGES) throw new Error('Divida o PDF em arquivos de até 200 páginas para gerar um mapa.');
     const pages = [];
+    const budget = { bytes: MAX_MAP_IMAGE_DATA, count: 0 };
     for (let number = 1; number <= pdf.numPages; number++) {
       const page = await pdf.getPage(number);
       const { items } = await page.getTextContent();
-      pages.push(extractPdfLines(page, items));
+      const lines = extractPdfLines(page, items);
+      const figures = await readPdfFigures(page, ops, budget);
+      pages.push(insertPdfFigures(lines, figures, page.view[2] - page.view[0]));
       page.cleanup();
     }
-    return { text: pdfOutline(pages) };
+    return pdfOutline(pages);
   } finally {
     await task.destroy();
   }
@@ -81,7 +85,7 @@ export async function importFile(file, onlyMap = false) {
   if (extension === 'pdf') {
     const data = await readPdf(file, onlyMap);
     if (data.root) return { root: data.root, style: data.style, restored: true };
-    return { root: generateMap(data.text, file.name), restored: false };
+    return { root: generateMap(data.text, file.name, data.figures), restored: false };
   }
   if (onlyMap) throw new Error('Escolha um PDF salvo pelo Clareia.');
   if (extension === 'docx') {
@@ -126,7 +130,7 @@ export async function exportPdf(root, diagram, style) {
     context.font = nodeFont(!node.depth);
     context.fillStyle = node.theme.ink;
     context.textBaseline = 'middle';
-    node.lines.forEach((line, index) => context.fillText(line, left + 14, node.y + (index - (node.lines.length - 1) / 2) * 18));
+    node.lines.forEach((line, index) => context.fillText(line, left + 14, top + node.textHeight / 2 + (index - (node.lines.length - 1) / 2) * 18));
   }
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('O navegador não conseguiu desenhar este mapa em PDF.');
@@ -135,6 +139,14 @@ export async function exportPdf(root, diagram, style) {
   const units = Math.min(.75, 12000 / Math.max(diagram.width, diagram.height));
   const page = pdf.addPage([diagram.width * units, diagram.height * units]);
   page.drawImage(image, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
+  for (const node of diagram.nodes) {
+    if (!node.image) continue;
+    const { src, width, height } = node.image;
+    const figure = await (src.startsWith('data:image/png;') ? pdf.embedPng(src) : pdf.embedJpg(src));
+    page.drawImage(figure, { x: (node.x - width / 2) * units,
+      y: page.getHeight() - (node.y - node.height / 2 + node.textHeight + height) * units,
+      width: width * units, height: height * units });
+  }
   await pdf.attach(new TextEncoder().encode(JSON.stringify({ version: 1, format: 'clareia', root, style })), ATTACHMENT, {
     mimeType: 'application/json',
     description: 'Mapa editável do Clareia'

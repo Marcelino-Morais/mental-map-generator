@@ -38,7 +38,7 @@ function rankTopics(lines, count) {
   return ranked.slice(0, count).sort((a, b) => a.index - b.index).map(({ line }) => line);
 }
 
-function parseStructure(lines, title) {
+function parseStructure(lines, title, figures) {
   const first = lines.findIndex(line => clean(line));
   const firstGuess = lines[first]?.match(heading);
   const loneTop = firstGuess?.[1] === '#' && lines.filter(line => /^\s*#\s/.test(line)).length === 1;
@@ -49,16 +49,24 @@ function parseStructure(lines, title) {
   const bullets = [];
   const paragraphs = new Map();
   let remaining = MAX_NODES - 1;
+  let remainingFigures = figures.size;
 
-  function add(parent, text) {
-    if (remaining <= 0 || !clean(text)) return parent;
+  function add(parent, text, image) {
+    if (remaining <= remainingFigures || !clean(text)) return parent;
     remaining--;
     const node = topic(shorten(clean(text), 150));
+    if (image) node.image = image;
     parent.children.push(node);
     return node;
   }
 
   for (let index = 0; index < lines.length; index++) {
+    const figure = figures.get(index);
+    if (figure) {
+      remainingFigures--;
+      add(stack.length <= MAX_DEPTH ? section.node : stack[MAX_DEPTH - 1].node, figure.text, figure.image);
+      continue;
+    }
     if (loneTop && index === first) continue;
     const line = lines[index];
     const matchHeading = line.match(heading);
@@ -119,12 +127,17 @@ function clusterTopics(lines) {
   return clusters;
 }
 
-export function generateMap(text, filename) {
+export function generateMap(text, filename, figures = new Map()) {
   const lines = text.replace(/\r\n?/g, '\n').slice(0, 220_000).split('\n');
   const name = filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Material de estudo';
   if (!clean(lines.join(' '))) throw new Error('O arquivo não tem texto legível. Para PDF digitalizado, aplique OCR antes de importar.');
-  if (lines.some(line => heading.test(line) || bullet.test(line))) return parseStructure(lines, name);
+  const importedFigures = new Map([...figures].filter(([index]) => index < lines.length));
+  if (lines.some(line => heading.test(line) || bullet.test(line))) return parseStructure(lines, name, importedFigures);
   const details = sentences(lines.join('\n'));
-  return topic(shorten(name, 110), details.length ? clusterTopics(details) :
-    distinct(lines.map(clean)).slice(0, 8).map(line => topic(shorten(line, 150))));
+  const branches = details.length ? clusterTopics(details) :
+    distinct(lines.map(clean)).slice(0, 8).map(line => topic(shorten(line, 150)));
+  for (const { text, image } of importedFigures.values()) {
+    branches.push({ ...topic(shorten(text, 150)), image });
+  }
+  return topic(shorten(name, 110), branches);
 }

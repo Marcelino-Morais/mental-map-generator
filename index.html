@@ -46,6 +46,8 @@
           <label title="Ideia central com ramos dos dois lados"><input type="radio" name="map-style" value="radial" checked /><span data-icon="network"></span> Radial</label>
           <label title="Ramos de cima para baixo"><input type="radio" name="map-style" value="cascade" /><span data-icon="cascade"></span> Cascata</label>
           <label title="Lista com subtópicos recuados"><input type="radio" name="map-style" value="outline" /><span data-icon="outline"></span> Tópicos</label>
+          <label title="Uma árvore com todos os ramos à direita"><input type="radio" name="map-style" value="tree" /><span data-icon="workflow"></span> Árvore lateral</label>
+          <label title="Cada ramo principal em uma coluna de cartões"><input type="radio" name="map-style" value="boards" /><span data-icon="boards"></span> Quadros</label>
         </fieldset>
         <div class="workspace">
           <div class="canvas-wrap">
@@ -63,6 +65,7 @@
             <h3 id="inspector-title">Editar tópico</h3>
             <label for="topic-text">Texto do tópico</label>
             <textarea id="topic-text" rows="3" maxlength="240"></textarea>
+            <button class="secondary" id="open-image" type="button" hidden>Ampliar imagem</button>
             <div id="position-field">
               <label for="parent-topic">Mover para</label>
               <select id="parent-topic"></select>
@@ -83,6 +86,14 @@
           <span><kbd>Insert</kbd> Subtópico <kbd>Enter</kbd> Tópico irmão</span>
         </div>
         <div id="notice" class="notice" role="status" hidden></div>
+        <dialog id="image-dialog" aria-labelledby="image-title">
+          <form method="dialog">
+            <h2 id="image-title"></h2>
+            <p id="image-page"></p>
+            <img id="image-preview" alt="" />
+            <div><button class="secondary">Fechar</button></div>
+          </form>
+        </dialog>
       </section>
       <footer class="site-footer"><span data-icon="shield"></span> Seus arquivos são processados neste navegador.</footer>
     </main>

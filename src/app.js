@@ -1,5 +1,6 @@
 import '@fontsource-variable/inter';
 import './style.css';
+import boards from 'lucide-static/icons/layout-grid.svg?raw';
 import branch from 'lucide-static/icons/git-branch.svg?raw';
 import cascade from 'lucide-static/icons/git-fork.svg?raw';
 import chevron from 'lucide-static/icons/chevron-right.svg?raw';
@@ -20,10 +21,11 @@ import sun from 'lucide-static/icons/sun.svg?raw';
 import trash from 'lucide-static/icons/trash-2.svg?raw';
 import undo from 'lucide-static/icons/undo-2.svg?raw';
 import upload from 'lucide-static/icons/upload.svg?raw';
-import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
+import workflow from 'lucide-static/icons/workflow.svg?raw';
+import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_MAP_IMAGE_DATA, MAX_NODES, nodeFont, PALETTE, topic, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
 
-const icons = { branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, plus, redo, shield, shrink, sun, trash, undo, upload };
+const icons = { boards, branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
 const $ = id => document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(element => {
   element.setAttribute('aria-hidden', 'true');
@@ -76,7 +78,7 @@ try {
     root = validateMap(draft.root);
     mapStyle = MAP_STYLES.includes(draft.style) ? draft.style : DEFAULT_STYLE;
     saved = draft.saved ?? '';
-    if (!draft.style && saved === JSON.stringify(root)) saved = serializeMap();
+    if (draft.pdfSaved || (!draft.style && saved === JSON.stringify(root))) saved = serializeMap();
     isExample = draft.isExample === true;
   }
 } catch {
@@ -108,7 +110,7 @@ function serializeMap() {
 
 function persist() {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({ root, saved, style: mapStyle, isExample }));
+    localStorage.setItem(storageKey, JSON.stringify({ root, pdfSaved: serializeMap() === saved, style: mapStyle, isExample }));
   } catch {
     storageAvailable = false;
   }
@@ -176,10 +178,23 @@ function renderDiagram() {
       left: entry.x - entry.width / 2 + 'px', top: entry.y - entry.height / 2 + 'px'
     });
     for (const [key, value] of Object.entries(entry.theme)) node.style.setProperty('--node-' + key, value);
+    const label = document.createElement('span');
+    label.className = 'node-label';
+    label.style.height = entry.textHeight + 'px';
     for (const line of entry.lines) {
       const caption = document.createElement('span');
       caption.textContent = line || '\u00a0';
-      node.append(caption);
+      label.append(caption);
+    }
+    node.append(label);
+    if (entry.image) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = entry.image.src;
+      image.decoding = 'async';
+      image.style.width = entry.image.width + 'px';
+      image.style.height = entry.image.height + 'px';
+      node.append(image);
     }
     sheet.append(node);
   }
@@ -263,6 +278,7 @@ function focusNode() {
 function renderInspector() {
   const { node, parent, depth } = indexed.get(selected);
   $('topic-text').value = node.text;
+  $('open-image').hidden = !node.image;
   $('position-field').hidden = !parent;
   $('color-field').hidden = !parent;
   $('add-sibling').disabled = !parent || indexed.size >= MAX_NODES;
@@ -380,6 +396,9 @@ async function openFiles(files, onlyMap) {
       if (entries.length > MAX_NODES || entries.some(entry => entry.depth > MAX_DEPTH)) {
         throw new Error('O mapa combinado ficou grande demais. Importe menos arquivos por vez.');
       }
+      if (entries.reduce((total, { node }) => total + (node.image?.src.length ?? 0), 0) > MAX_MAP_IMAGE_DATA) {
+        throw new Error('O mapa combinado tem muitas imagens. Importe menos arquivos por vez.');
+      }
       replace(combined);
       toast('Mapa criado com ' + files.length + ' arquivos.');
     }
@@ -428,6 +447,15 @@ $('topic-text').addEventListener('input', event => {
 $('topic-text').addEventListener('blur', () => { editedThisFocus = false; });
 $('topic-text').addEventListener('keydown', event => {
   if (event.key === 'Escape') focusNode();
+});
+$('open-image').addEventListener('click', () => {
+  const { node } = indexed.get(selected);
+  if (!node.image) return;
+  $('image-title').textContent = displayText(node);
+  $('image-page').textContent = 'Página ' + node.image.page + ' do PDF original';
+  $('image-preview').src = node.image.src;
+  $('image-preview').alt = displayText(node);
+  $('image-dialog').showModal();
 });
 diagram.addEventListener('click', event => {
   const node = event.target.closest('.node');
@@ -479,7 +507,7 @@ $('zoom-out').addEventListener('click', () => setZoom(zoom / 1.2));
 fullscreen.addEventListener('click', toggleFullscreen);
 document.addEventListener('fullscreenchange', renderFullscreen);
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && editor.classList.contains('is-fullscreen') && !$('replace-dialog').open) {
+  if (event.key === 'Escape' && editor.classList.contains('is-fullscreen') && !document.querySelector('dialog[open]')) {
     toggleFullscreen();
     fullscreen.focus({ preventScroll: true });
   }

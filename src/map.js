@@ -1,7 +1,9 @@
 export const MAX_NODES = 180;
 export const MAX_DEPTH = 8;
 export const DEFAULT_STYLE = 'radial';
-export const MAP_STYLES = ['radial', 'cascade', 'outline'];
+export const MAP_STYLES = ['radial', 'cascade', 'outline', 'tree', 'boards'];
+export const MAX_IMAGE_DATA = 180_000;
+export const MAX_MAP_IMAGE_DATA = 2_000_000;
 export const PALETTE = [
   { name: 'Verde', ink: '#176347', fill: '#e8f5ee', border: '#a0d0b8', accent: '#318968' },
   { name: 'Azul', ink: '#23547e', fill: '#eaf4ff', border: '#adcae7', accent: '#578abe' },
@@ -26,6 +28,7 @@ export function example() {
 
 export function validateMap(root) {
   const ids = new Set();
+  let imageData = 0;
   function visit(node, depth) {
     if (!node || typeof node !== 'object' || typeof node.id !== 'string' || node.id.length > 64 ||
         ids.has(node.id) || typeof node.text !== 'string' || node.text.length > 240 ||
@@ -34,7 +37,17 @@ export function validateMap(root) {
       throw new Error('O PDF contém um mapa que não é compatível com esta versão do Clareia.');
     }
     ids.add(node.id);
-    return { id: node.id, text: node.text, color: node.color, children: node.children.map(child => visit(child, depth + 1)) };
+    const result = { id: node.id, text: node.text, color: node.color, children: node.children.map(child => visit(child, depth + 1)) };
+    if (node.image !== undefined) {
+      const { src, width, height, page } = node.image ?? {};
+      if (typeof src !== 'string' || src.length > MAX_IMAGE_DATA || !/^data:image\/(?:png|jpeg);base64,[a-z\d+/]+=*$/i.test(src) ||
+          !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || width > 960 || height < 1 || height > 680 ||
+          !Number.isInteger(page) || page < 1 || page > 200 || (imageData += src.length) > MAX_MAP_IMAGE_DATA) {
+        throw new Error('O mapa contém imagens inválidas ou grandes demais.');
+      }
+      result.image = { src, width, height, page };
+    }
+    return result;
   }
   return visit(root, 0);
 }
@@ -91,27 +104,35 @@ function wrap(text, width, context) {
 export function layout(root, context, style = DEFAULT_STYLE) {
   const nodes = [];
   const edges = [];
+  const widthsByDepth = [];
+  const outline = style === 'outline';
+  const boards = style === 'boards';
 
   function prepare(node, depth, color) {
-    const width = style === 'outline' ? 320 : depth ? NODE_WIDTH : ROOT_WIDTH;
+    const width = outline || (boards && !depth) ? 320 : node.image ? 282 : boards ? 246 : depth ? NODE_WIDTH : ROOT_WIDTH;
+    widthsByDepth[depth] = Math.max(widthsByDepth[depth] ?? 0, width);
     const theme = depth ? PALETTE[node.color ?? color] : ROOT;
     context.font = nodeFont(!depth);
     const lines = wrap(displayText(node), width - 31, context);
-    const height = Math.max(depth ? 43 : 54, lines.length * 18 + 20);
+    const textHeight = Math.max(depth ? 43 : 54, lines.length * 18 + 20);
+    const imageScale = node.image ? Math.min((width - 28) / node.image.width, 154 / node.image.height, 1) : 0;
+    const image = node.image && { ...node.image, width: imageScale * node.image.width, height: imageScale * node.image.height };
+    const height = textHeight + (image ? image.height + 12 : 0);
     const children = node.children.map((child, index) =>
       prepare(child, depth + 1, depth ? node.color ?? color : index % PALETTE.length));
     const rowSpan = Math.max(height, children.reduce((sum, item) => sum + item.rowSpan + ROW_GAP, -ROW_GAP));
     const columnSpan = Math.max(width, children.reduce((sum, item) => sum + item.columnSpan + COLUMN_GAP, -COLUMN_GAP));
-    return { node, width, height, lines, theme, children, depth, rowSpan, columnSpan };
+    return { node, width, height, textHeight, image, lines, theme, children, depth, rowSpan, columnSpan };
   }
 
+  const columnStarts = [];
   function placeRadial(column, parent, top, direction) {
     for (const child of column) {
-      const distance = center.width / 2 + COLUMN_GAP + child.width / 2 + (child.depth - 1) * (NODE_WIDTH + COLUMN_GAP);
+      const distance = columnStarts[child.depth] + widthsByDepth[child.depth] / 2;
       child.x = distance * direction;
       child.y = top + child.rowSpan / 2;
       nodes.push(child);
-      edges.push({ parent, child, direction });
+      edges.push({ parent, child, direction, orthogonal: style === 'tree' });
       const height = child.children.reduce((sum, item) => sum + item.rowSpan + ROW_GAP, -ROW_GAP);
       placeRadial(child.children, child, child.y - height / 2, direction);
       top += child.rowSpan + ROW_GAP;
@@ -130,24 +151,39 @@ export function layout(root, context, style = DEFAULT_STYLE) {
     }
   }
 
-  let rowTop = 0;
-  function placeOutline(node) {
-    Object.assign(node, { x: node.depth * 24 + node.width / 2, y: rowTop + node.height / 2 });
+  function placeList(node, x, top, indent) {
+    Object.assign(node, { x: x + node.width / 2, y: top + node.height / 2 });
     nodes.push(node);
-    rowTop += node.height + ROW_GAP / 2;
-    node.children.forEach(placeOutline);
+    let next = top + node.height + ROW_GAP / 2;
+    for (const child of node.children) next = placeList(child, x + indent, next, indent);
+    return next;
   }
 
   const center = prepare(root, 0, 0);
   if (style === 'cascade') {
     placeCascade(center, 0, 0);
-  } else if (style === 'outline') {
-    placeOutline(center);
+  } else if (outline) {
+    placeList(center, 0, 0, 24);
+  } else if (boards) {
+    const columns = Math.min(3, center.children.length);
+    const stride = Math.max(...widthsByDepth) + 32 + (widthsByDepth.length - 2) * 16;
+    Object.assign(center, { x: columns ? (columns * stride - 32) / 2 : center.width / 2, y: center.height / 2 });
+    nodes.push(center);
+    let top = center.height + 30;
+    for (let first = 0; first < center.children.length; first += columns) {
+      const bottom = center.children.slice(first, first + columns).map((child, index) => placeList(child, index * stride, top, 16));
+      top = Math.max(...bottom) + 24;
+    }
   } else {
     Object.assign(center, { x: 0, y: 0 });
     nodes.push(center);
-    for (const direction of [1, -1]) {
-      const column = center.children.filter((_, index) => index % 2 === (direction === 1 ? 0 : 1));
+    let left = center.width / 2 + COLUMN_GAP;
+    for (let depth = 1; depth < widthsByDepth.length; depth++) {
+      columnStarts[depth] = left;
+      left += widthsByDepth[depth] + COLUMN_GAP;
+    }
+    for (const direction of style === 'tree' ? [1] : [1, -1]) {
+      const column = style === 'tree' ? center.children : center.children.filter((_, index) => index % 2 === (direction === 1 ? 0 : 1));
       const height = column.reduce((sum, child) => sum + child.rowSpan + ROW_GAP, -ROW_GAP);
       placeRadial(column, center, -height / 2, direction);
     }
@@ -160,7 +196,7 @@ export function layout(root, context, style = DEFAULT_STYLE) {
   return { nodes, edges, width: maxX - minX, height: maxY - minY };
 }
 
-export function edgePath({ parent, child, direction }) {
+export function edgePath({ parent, child, direction, orthogonal }) {
   if (direction === undefined) {
     const start = parent.y + parent.height / 2;
     const end = child.y - child.height / 2;
@@ -170,5 +206,6 @@ export function edgePath({ parent, child, direction }) {
   const start = parent.x + direction * parent.width / 2;
   const end = child.x - direction * child.width / 2;
   const mid = (start + end) / 2;
+  if (orthogonal) return `M ${start} ${parent.y} H ${mid} V ${child.y} H ${end}`;
   return `M ${start} ${parent.y} C ${mid} ${parent.y} ${mid} ${child.y} ${end} ${child.y}`;
 }

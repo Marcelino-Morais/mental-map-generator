@@ -145,6 +145,9 @@ h1 { margin: 0; font-size: clamp(2.5rem, 5vw, 4rem); letter-spacing: -.077em; li
   color: color-mix(in srgb, var(--node-accent) 20%, white);
 }
 .node.root { font-size: 17px; font-weight: 700; }
+.node:has(img) { justify-content: flex-start; }
+.node-label { display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; }
+.node img { display: block; margin-inline: auto; border-radius: 4px; }
 .node[aria-pressed="true"] { outline: 2px solid var(--node-accent); outline-offset: 3px; }
 .node:focus-visible { outline: 2px dashed var(--node-focus); outline-offset: 5px; }
 .node:hover { filter: brightness(.97); }
@@ -183,6 +186,10 @@ dialog::backdrop { background: var(--backdrop); }
 dialog h2 { margin: 0; font-size: 1.2rem; }
 dialog p { margin: 10px 0 19px; color: var(--muted); }
 dialog form > div { display: flex; justify-content: flex-end; gap: 8px; }
+[hidden] { display: none !important; }
+#open-image { margin-top: 8px; width: 100%; }
+#image-dialog { width: fit-content; max-width: min(1020px, calc(100% - 28px)); }
+#image-preview { display: block; max-width: 100%; max-height: 67dvh; margin: 0 auto 16px; object-fit: contain; }
 @media (max-width: 830px) {
   .workspace { grid-template-columns: minmax(0, 1fr) 225px; }
   .action-end { display: none; }

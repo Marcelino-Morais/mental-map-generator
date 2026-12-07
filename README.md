@@ -6,12 +6,12 @@ Editor de mapas mentais em português, feito para funcionar no GitHub Pages. Os 
 
 ## Como usar
 
-- **Gerar de arquivo** extrai tópicos de PDFs com texto selecionável, documentos DOCX, TXT e Markdown. O Clareia aproveita títulos e listas quando disponíveis, e seleciona trechos e termos recorrentes em textos corridos. O processamento é local e funciona sem conta ou chave de API. PDFs digitalizados precisam passar por OCR antes da importação.
+- **Gerar de arquivo** extrai tópicos de PDFs com texto selecionável, documentos DOCX, TXT e Markdown. O Clareia aproveita títulos e listas quando disponíveis, e seleciona trechos e termos recorrentes em textos corridos. Em PDFs, as imagens incorporadas, como fórmulas e gráficos, ficam nos tópicos relacionados. Selecione o tópico e clique em **Ampliar imagem** para ver detalhes. O processamento é local e funciona sem conta ou chave de API. PDFs digitalizados precisam passar por OCR antes da importação.
 - **Criar do zero** inicia um mapa com uma ideia central. Selecione um tópico para alterar seu texto ou cor, criar ramos, mover um ramo para outro tópico ou excluir. No diagrama, use **Insert** para criar um subtópico, **Enter** para criar um tópico irmão (ou o primeiro ramo da raiz) e **F2** para editar o texto.
-- **Estilo do mapa** alterna entre ramos ao redor da ideia central no modo Radial, uma árvore de cima para baixo em Cascata e uma lista hierárquica em Tópicos. Use **Tela inteira** para abrir o editor em toda a tela.
-- **Salvar PDF** cria uma página com o diagrama completo e anexa o mapa editável ao arquivo. Use **Reabrir mapa** ou arraste o PDF original de volta para a página para recuperar os tópicos, a hierarquia, as cores e o estilo. Se outro programa recriar o PDF ao imprimir ou converter, o anexo pode ser removido.
+- **Estilo do mapa** alterna entre Radial, Cascata, Tópicos, Árvore lateral com ramos à direita e Quadros com ramos principais agrupados em colunas. Use **Tela inteira** para abrir o editor em toda a tela.
+- **Salvar PDF** cria uma página com o diagrama completo e anexa o mapa editável ao arquivo. Use **Reabrir mapa** ou arraste o PDF original de volta para a página para recuperar os tópicos, a hierarquia, as cores, as imagens e o estilo. Se outro programa recriar o PDF ao imprimir ou converter, o anexo pode ser removido.
 
-Cada arquivo pode ter até 30 MB. Para geração a partir de PDFs, o limite é de 200 páginas por documento. A geração considera até 220 mil caracteres por arquivo. O mapa suporta até 180 tópicos, incluindo a raiz. Para transferir o mapa entre dispositivos ou guardá-lo como cópia de segurança, mantenha o PDF exportado.
+Cada arquivo pode ter até 30 MB. Para geração a partir de PDFs, o limite é de 200 páginas e até 32 figuras por documento, dentro do espaço disponível no mapa. A geração considera até 220 mil caracteres por arquivo. O mapa suporta até 180 tópicos, incluindo a raiz. Para transferir o mapa entre dispositivos ou guardá-lo como cópia de segurança, mantenha o PDF exportado.
 
 ## Desenvolvimento
 
@@ -26,6 +26,7 @@ O workflow do GitHub Actions publica o resultado de **npm run build** no GitHub 
 ## Referências de produto
 
 - [Xmind — gerar um mapa editável a partir de documentos](https://xmind.com/user-guide/create-with-ai/web)
+- [Xmind — organizar o mesmo mapa em estruturas diferentes](https://xmind.com/user-guide/structure-new/web)
 - [Mapify — usar vários arquivos e exportar o mapa em PDF](https://mapify.so/ask-anything)
 - [MindMeister — edição, histórico e navegação no mapa](https://support.mindmeister.com/hc/en-us/articles/360017553199-Explore-the-Map-Editor)
 - [GitMind — importar arquivos e gerar mapas mentais](https://gitmind.com/document-to-mindmap)
