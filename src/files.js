@@ -57,9 +57,18 @@ async function readPdf(file, onlyMap) {
       pages.push({ landscape, lines, width });
       page.cleanup();
     }
-    const guide = planStudyGuide(pages);
+    let guide = planStudyGuide(pages);
     if (guide) {
       budget.maxCount = 48;
+      budget.maxImageData = Math.floor(MAX_MAP_IMAGE_DATA / budget.maxCount);
+      for (const index of guide.daysWithoutTextFormulas) {
+        const page = await pdf.getPage(index + 1);
+        const data = pages[index];
+        const figures = await readPdfFigures(page, ops, budget);
+        if (figures.length) data.lines = insertPdfFigures(data.lines, figures, data.width);
+        page.cleanup();
+      }
+      guide = planStudyGuide(pages);
       for (const [index, regions] of guide.regions) {
         const page = await pdf.getPage(index + 1);
         await readPdfRegions(page, regions, budget);

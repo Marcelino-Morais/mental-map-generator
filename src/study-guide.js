@@ -104,6 +104,7 @@ export function planStudyGuide(pages) {
     let pending = [];
     let group = day;
     let indented = false;
+    let formulaNumber = 1;
     const flush = () => {
       addProse(group, pending);
       pending = [];
@@ -113,7 +114,7 @@ export function planStudyGuide(pages) {
       const next = body[i + 1];
       if (line.image) {
         flush();
-        const node = add(group, line.text);
+        const node = add(day, /^Imagem da página \d+$/iu.test(line.text) ? `Fórmula ${formulaNumber++}` : line.text);
         if (node) node.image = line.image;
       } else if (next && line.x > header.x + 5 && line.size <= bodySize * .94 && /\p{L}{2}/u.test(line.text) &&
                  next.size >= bodySize * 1.3 && line.y - next.y > 0 && line.y - next.y < bodySize * 3) {
@@ -157,8 +158,18 @@ export function planStudyGuide(pages) {
         if (solution < 0) continue;
         const solutionBlock = block.slice(solution + 1);
         const answer = solutionBlock.findIndex(line => /^resposta\b/iu.test(line.text));
-        addRegion(add(exercise, 'Resolução'), answer < 0 ? solutionBlock : solutionBlock.slice(0, answer), index,
-          block[solution], solutionBlock[answer]);
+        const solutionNode = add(exercise, 'Resolução');
+        const equationText = answer < 0 ? solutionBlock : solutionBlock.slice(0, answer);
+        const resolutionLabel = block[solution];
+        const answerLine = solutionBlock[answer];
+        if (equationText.length) addRegion(solutionNode, equationText, index, resolutionLabel, answerLine);
+        else if (solutionNode && answerLine && resolutionLabel.y - answerLine.y > answerLine.size * 2) {
+          if (!regions.has(index)) regions.set(index, []);
+          regions.get(index).push({
+            rect: [resolutionLabel.x - 4, answerLine.y + answerLine.size, resolutionLabel.pageWidth - header.x, resolutionLabel.y - 3],
+            node: solutionNode
+          });
+        }
         if (answer >= 0) addProse(exercise, solutionBlock.slice(answer));
       }
     } else if (revision.test(header.label)) {
@@ -166,5 +177,5 @@ export function planStudyGuide(pages) {
       if (reviewSection) addProse(reviewSection, header.body);
     }
   }
-  return { root, regions };
+  return { root, regions, daysWithoutTextFormulas: days.filter(({ index }) => !regions.has(index)).map(({ index }) => index) };
 }

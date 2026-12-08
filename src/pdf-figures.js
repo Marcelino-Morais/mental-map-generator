@@ -10,9 +10,10 @@ function cropPage(canvas, crop, { left, top, right, bottom }, page, budget) {
   crop.width = Math.max(1, Math.round(width * scale));
   crop.height = Math.max(1, Math.round(height * scale));
   crop.getContext('2d').drawImage(canvas, left, top, width, height, 0, 0, crop.width, crop.height);
-  const limit = Math.min(MAX_IMAGE_DATA, budget.bytes);
+  const limit = Math.min(budget.maxImageData ?? MAX_IMAGE_DATA, budget.bytes);
   let src = crop.toDataURL('image/png');
   if (src.length > limit) src = crop.toDataURL('image/jpeg', .9);
+  if (src.length > limit && budget.maxImageData) src = crop.toDataURL('image/jpeg', .7);
   if (src.length > limit) return null;
   budget.bytes -= src.length;
   budget.count++;
@@ -46,7 +47,8 @@ export async function readPdfRegions(page, regions, budget) {
 }
 
 export async function readPdfFigures(page, ops, budget) {
-  if (budget.bytes < 1000 || budget.count >= 32) return [];
+  const maxCount = budget.maxCount ?? 32;
+  if (budget.bytes < 1000 || budget.count >= maxCount) return [];
   const { fnArray } = await page.getOperatorList();
   const paintOps = new Set([ops.paintImageXObject, ops.paintInlineImageXObject,
     ops.paintInlineImageXObjectGroup, ops.paintImageXObjectRepeat]);
@@ -64,7 +66,7 @@ export async function readPdfFigures(page, ops, budget) {
     const crop = document.createElement('canvas');
     const figures = [];
     const seenBounds = new Set();
-    for (let i = 0; i + 5 < coordinates.length && budget.count < 32; i += 6) {
+    for (let i = 0; i + 5 < coordinates.length && budget.count < maxCount; i += 6) {
       const [x1, y1, x2, y2, x3, y3] = coordinates.slice(i, i + 6);
       const x4 = x2 + x3 - x1;
       const y4 = y2 + y3 - y1;
