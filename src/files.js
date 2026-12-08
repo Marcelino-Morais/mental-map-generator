@@ -54,8 +54,7 @@ async function readPdf(file, onlyMap) {
       const height = page.view[3] - page.view[1];
       const landscape = width / height >= 1.35;
       const lines = extractPdfLines(page, items, landscape && pdf.numPages >= 3);
-      const figures = await readPdfFigures(page, ops, budget);
-      pages.push({ landscape, lines: insertPdfFigures(lines, figures, width) });
+      pages.push({ landscape, lines, width });
       page.cleanup();
     }
     const guide = planStudyGuide(pages);
@@ -67,6 +66,12 @@ async function readPdf(file, onlyMap) {
         page.cleanup();
       }
       return { generatedMap: guide.root };
+    }
+    for (const [index, data] of pages.entries()) {
+      const page = await pdf.getPage(index + 1);
+      const figures = await readPdfFigures(page, ops, budget);
+      if (figures.length) data.lines = insertPdfFigures(data.lines, figures, data.width);
+      page.cleanup();
     }
     const slideMap = generateSlideMap(pages, file.name);
     return slideMap ? { generatedMap: slideMap } : pdfOutline(pages.map(page => page.lines));
