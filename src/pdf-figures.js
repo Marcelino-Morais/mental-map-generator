@@ -2,6 +2,49 @@ import { MAX_IMAGE_DATA } from './map.js';
 
 const caption = /^(?:figura|imagem|gráfico|figure|image|chart)\s+\d+\b/i;
 
+function cropPage(canvas, crop, { left, top, right, bottom }, page, budget) {
+  const width = right - left;
+  const height = bottom - top;
+  if (width <= 0 || height <= 0 || budget.count >= (budget.maxCount ?? 32)) return null;
+  const scale = Math.min(1, 960 / width, 680 / height);
+  crop.width = Math.max(1, Math.round(width * scale));
+  crop.height = Math.max(1, Math.round(height * scale));
+  crop.getContext('2d').drawImage(canvas, left, top, width, height, 0, 0, crop.width, crop.height);
+  const limit = Math.min(MAX_IMAGE_DATA, budget.bytes);
+  let src = crop.toDataURL('image/png');
+  if (src.length > limit) src = crop.toDataURL('image/jpeg', .9);
+  if (src.length > limit) return null;
+  budget.bytes -= src.length;
+  budget.count++;
+  return { src, width: crop.width, height: crop.height, page };
+}
+
+export async function readPdfRegions(page, regions, budget) {
+  if (!regions.length || budget.count >= (budget.maxCount ?? 32)) return;
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(2.6, 2200 / Math.max(base.width, base.height)) });
+  const canvas = document.createElement('canvas');
+  const crop = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  try {
+    await page.render({ canvas, viewport }).promise;
+    for (const { rect: [left, bottom, right, top], node } of regions) {
+      const [x1, y1] = viewport.convertToViewportPoint(left, bottom);
+      const [x2, y2] = viewport.convertToViewportPoint(right, top);
+      const image = cropPage(canvas, crop, {
+        left: Math.max(0, Math.floor(Math.min(x1, x2))),
+        top: Math.max(0, Math.floor(Math.min(y1, y2))),
+        right: Math.min(canvas.width, Math.ceil(Math.max(x1, x2))),
+        bottom: Math.min(canvas.height, Math.ceil(Math.max(y1, y2)))
+      }, page.pageNumber, budget);
+      if (image) node.image = image;
+    }
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 export async function readPdfFigures(page, ops, budget) {
   if (budget.bytes < 1000 || budget.count >= 32) return [];
   const { fnArray } = await page.getOperatorList();
@@ -19,7 +62,6 @@ export async function readPdfFigures(page, ops, budget) {
     await task.promise;
     const coordinates = page.imageCoordinates ?? [];
     const crop = document.createElement('canvas');
-    const ctx = crop.getContext('2d');
     const figures = [];
     const seenBounds = new Set();
     for (let i = 0; i + 5 < coordinates.length && budget.count < 32; i += 6) {
@@ -37,24 +79,16 @@ export async function readPdfFigures(page, ops, budget) {
       if (seenBounds.has(bounds)) continue;
       seenBounds.add(bounds);
 
-      const scale = Math.min(1, 960 / width, 680 / height);
-      crop.width = Math.max(1, Math.round(width * scale));
-      crop.height = Math.max(1, Math.round(height * scale));
-      ctx.drawImage(canvas, left, top, width, height, 0, 0, crop.width, crop.height);
-      const limit = Math.min(MAX_IMAGE_DATA, budget.bytes);
-      let src = crop.toDataURL('image/png');
-      if (src.length > limit) src = crop.toDataURL('image/jpeg', .9);
-      if (src.length > limit) continue;
+      const image = cropPage(canvas, crop, { left, top, right, bottom }, page.pageNumber, budget);
+      if (!image) continue;
 
       const [px1, py1] = viewport.convertToPdfPoint(left, top);
       const [px2, py2] = viewport.convertToPdfPoint(right, bottom);
       figures.push({
         x: Math.min(px1, px2), endX: Math.max(px1, px2),
         y: Math.max(py1, py2), bottom: Math.min(py1, py2),
-        image: { src, width: crop.width, height: crop.height, page: page.pageNumber }
+        image
       });
-      budget.bytes -= src.length;
-      budget.count++;
     }
     return figures.sort((a, b) => b.y - a.y || a.x - b.x);
   } finally {

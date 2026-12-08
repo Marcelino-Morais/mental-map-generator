@@ -55,6 +55,7 @@ export function pdfOutline(pages) {
   const bodySize = [...sizes].sort((a, b) => b[1] - a[1])[0][0];
   const hasParts = content.some(line => partHeading.test(line.text));
   const isHeading = line => !line.image && line.text.length < 140 && /^\p{L}/u.test(line.text) &&
+    /\p{L}{2}/u.test(line.text) && !/[=∫∑∇∂≈→×÷≠≤≥]/u.test(line.text) &&
     !/[.!?]$/.test(line.text) && line.size >= bodySize * 1.1;
   const firstPart = content.findIndex(line => partHeading.test(line.text));
   const titlePool = content.slice(0, firstPart > 0 ? firstPart : 3).filter(line =>

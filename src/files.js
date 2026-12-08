@@ -1,8 +1,9 @@
 import { DEFAULT_STYLE, edgePath, MAP_STYLES, MAX_MAP_IMAGE_DATA, nodeFont, validateMap } from './map.js';
 import { generateMap } from './generate.js';
 import { extractPdfLines, pdfOutline } from './pdf-outline.js';
-import { insertPdfFigures, readPdfFigures } from './pdf-figures.js';
+import { insertPdfFigures, readPdfFigures, readPdfRegions } from './pdf-figures.js';
 import { generateSlideMap } from './slides.js';
+import { planStudyGuide } from './study-guide.js';
 
 const ATTACHMENT = 'clareia-mapa.json';
 const MAX_FILE = 30 * 1024 * 1024;
@@ -57,8 +58,18 @@ async function readPdf(file, onlyMap) {
       pages.push({ landscape, lines: insertPdfFigures(lines, figures, width) });
       page.cleanup();
     }
+    const guide = planStudyGuide(pages);
+    if (guide) {
+      budget.maxCount = 48;
+      for (const [index, regions] of guide.regions) {
+        const page = await pdf.getPage(index + 1);
+        await readPdfRegions(page, regions, budget);
+        page.cleanup();
+      }
+      return { generatedMap: guide.root };
+    }
     const slideMap = generateSlideMap(pages, file.name);
-    return slideMap ? { slideMap } : pdfOutline(pages.map(page => page.lines));
+    return slideMap ? { generatedMap: slideMap } : pdfOutline(pages.map(page => page.lines));
   } finally {
     await task.destroy();
   }
@@ -91,7 +102,7 @@ export async function importFile(file, onlyMap = false) {
   if (extension === 'pdf') {
     const data = await readPdf(file, onlyMap);
     if (data.root) return { ...data, restored: true };
-    if (data.slideMap) return { root: data.slideMap, restored: false };
+    if (data.generatedMap) return { root: data.generatedMap, restored: false };
     return { root: generateMap(data.text, file.name, data.figures), restored: false };
   }
   if (onlyMap) throw new Error('Escolha um PDF salvo pelo Clareia.');

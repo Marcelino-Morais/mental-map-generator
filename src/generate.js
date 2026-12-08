@@ -9,7 +9,7 @@ const exerciseHeading = /^(?:exercício|questão)\s+\d+\b/iu;
 const exerciseItem = /(?:(?<=[.;:])\s+|\n[ \t]*)(?=(?:\([a-z]\)|[a-z]\))\s+)/iu;
 const segmenter = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
 
-function topicChunks(text) {
+export function topicChunks(text) {
   let rest = text.trim();
   const chunks = [];
   let end = topicTextBoundary(rest);
