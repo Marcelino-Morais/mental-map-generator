@@ -24,6 +24,7 @@
         <p>Organize suas ideias e materiais de estudo em um mapa que você pode editar.</p>
         <div class="actions">
           <button class="action featured" id="import"><span class="action-icon" data-icon="upload"></span><span><strong>Gerar de arquivo</strong><small>PDF, DOCX, TXT ou Markdown</small></span><span class="action-end" data-icon="chevron"></span></button>
+          <button class="action" id="from-text" type="button" aria-haspopup="dialog"><span class="action-icon" data-icon="fileText"></span><span><strong>Gerar de texto</strong><small>Cole ou digite suas anotações</small></span><span class="action-end" data-icon="chevron"></span></button>
           <button class="action" id="new"><span class="action-icon" data-icon="plus"></span><span><strong>Criar do zero</strong><small>Comece com uma ideia central</small></span><span class="action-end" data-icon="chevron"></span></button>
           <button class="action" id="open"><span class="action-icon" data-icon="folder"></span><span><strong>Reabrir mapa</strong><small>Continue editando um PDF do Clareia</small></span><span class="action-end" data-icon="chevron"></span></button>
         </div>
@@ -100,6 +101,18 @@
       </section>
       <footer class="site-footer"><span data-icon="shield"></span> Seus arquivos são processados neste navegador.</footer>
     </main>
+    <dialog id="text-dialog" aria-labelledby="text-dialog-title">
+      <form method="dialog">
+        <h2 id="text-dialog-title">Gerar mapa de texto</h2>
+        <p id="source-text-help">Para organizar o texto, você pode usar <code># Título</code>, <code>## Seção</code> e listas com hífen.</p>
+        <label for="source-text">Texto de origem</label>
+        <textarea id="source-text" rows="9" aria-describedby="source-text-help" required autofocus></textarea>
+        <div>
+          <button class="secondary" value="cancel" formnovalidate>Cancelar</button>
+          <button class="primary" value="generate">Gerar mapa</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="replace-dialog">
       <form method="dialog">
         <h2>Substituir o mapa atual?</h2>

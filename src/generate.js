@@ -1,5 +1,7 @@
 import { MAX_DEPTH, MAX_NODES, topic, topicTextBoundary } from './map.js';
 
+export const MAX_SOURCE_TEXT = 220_000;
+
 const STOP = new Set(('a à ao aos as às com como da das de dela dele do dos e é ela ele em entre era essa esse esta este eu foi há isso isto já mais mas me menos muito na nas no nos nós o os ou para pelas pelo por porque qual quando que quem se sem ser seu seus sua suas são sobre também tem ter toda todos um uma uns vai você the and are for from has have how into its not that their them these they this was were what when where which who will with you').split(' '));
 const clean = line => line.replace(/[\t ]+/g, ' ').trim();
 const words = text => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => word.length > 2 && !STOP.has(word) && !/^\d+$/.test(word));
@@ -166,7 +168,7 @@ function clusterTopics(lines, limit) {
 }
 
 export function generateMap(text, filename, figures = new Map()) {
-  const lines = text.replace(/\r\n?/g, '\n').slice(0, 220_000).split('\n');
+  const lines = text.replace(/\r\n?/g, '\n').slice(0, MAX_SOURCE_TEXT).split('\n');
   const name = filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Material de estudo';
   if (!clean(lines.join(' '))) throw new Error('O arquivo não tem texto legível. Para PDF digitalizado, aplique OCR antes de importar.');
   const importedFigures = new Map([...figures].filter(([index]) => index < lines.length));

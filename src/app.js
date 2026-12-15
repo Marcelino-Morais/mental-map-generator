@@ -6,6 +6,7 @@ import cascade from 'lucide-static/icons/git-fork.svg?raw';
 import chevron from 'lucide-static/icons/chevron-right.svg?raw';
 import download from 'lucide-static/icons/download.svg?raw';
 import expand from 'lucide-static/icons/maximize.svg?raw';
+import fileText from 'lucide-static/icons/file-text.svg?raw';
 import folder from 'lucide-static/icons/folder-open.svg?raw';
 import github from 'lucide-static/icons/code-xml.svg?raw';
 import minus from 'lucide-static/icons/minus.svg?raw';
@@ -25,8 +26,9 @@ import upload from 'lucide-static/icons/upload.svg?raw';
 import workflow from 'lucide-static/icons/workflow.svg?raw';
 import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_MAP_IMAGE_DATA, MAX_NODES, MAX_TOPIC_TEXT, nodeFont, PALETTE, topic, topicTextBoundary, topicTextLength, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
+import { generateMap, MAX_SOURCE_TEXT } from './generate.js';
 
-const icons = { boards, branch, cascade, chevron, download, expand, folder, github, minus, moon, mouse, network, outline, panel, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
+const icons = { boards, branch, cascade, chevron, download, expand, fileText, folder, github, minus, moon, mouse, network, outline, panel, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
 const $ = id => document.getElementById(id);
 document.querySelectorAll('[data-icon]').forEach(element => {
   element.setAttribute('aria-hidden', 'true');
@@ -446,7 +448,7 @@ function setBusy(message) {
   if (message) endGesture();
   busy = message;
   document.querySelector('.workspace').inert = Boolean(message);
-  for (const id of ['import', 'new', 'open']) $(id).disabled = Boolean(message);
+  for (const id of ['import', 'from-text', 'new', 'open']) $(id).disabled = Boolean(message);
   renderHeader();
 }
 
@@ -794,6 +796,40 @@ stylePanel.addEventListener('change', event => {
 
 $('import').addEventListener('click', () => $('source-file').click());
 $('open').addEventListener('click', () => $('map-file').click());
+
+const textDialog = $('text-dialog');
+const sourceText = $('source-text');
+$('from-text').addEventListener('click', () => textDialog.showModal());
+sourceText.addEventListener('input', () => sourceText.setCustomValidity(''));
+textDialog.querySelector('form').addEventListener('submit', async event => {
+  if (event.submitter?.value === 'cancel') return;
+  event.preventDefault();
+  const input = sourceText.value.trim();
+  if (!input || input.length > MAX_SOURCE_TEXT) {
+    sourceText.setCustomValidity(input ? 'O texto deve ter até 220 mil caracteres.' : 'Cole ou digite um texto para gerar o mapa.');
+    sourceText.reportValidity();
+    return;
+  }
+
+  let next;
+  try {
+    next = generateMap(input, 'Texto escrito');
+  } catch {
+    sourceText.setCustomValidity('Não foi possível gerar um mapa com este texto.');
+    sourceText.reportValidity();
+    return;
+  }
+  textDialog.close();
+  if (!await confirmReplace()) {
+    textDialog.showModal();
+    return;
+  }
+  replace(next);
+  sourceText.value = '';
+  focusNode();
+  toast('Mapa gerado. Clique em um tópico para editar.');
+});
+
 $('new').addEventListener('click', async () => {
   if (!await confirmReplace()) return;
   replace(topic('Ideia central'));
@@ -812,6 +848,7 @@ window.addEventListener('dragover', event => {
 window.addEventListener('drop', event => {
   if (!event.dataTransfer.files.length) return;
   event.preventDefault();
+  if (textDialog.open) return;
   openFiles([...event.dataTransfer.files], false);
 });
 

@@ -90,7 +90,7 @@ main { width: min(1250px, calc(100% - 56px)); margin: auto; }
 .intro { padding-top: 32px; }
 h1 { margin: 0; font-size: clamp(2.5rem, 5vw, 4rem); letter-spacing: -.077em; line-height: 1.04; font-weight: 740; }
 .intro p { margin: 10px 0 22px; color: var(--muted); line-height: 1.5; }
-.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
+.actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
 .action { display: flex; align-items: center; gap: 13px; text-align: left; min-height: 74px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: var(--ink); transition: background .15s, border-color .15s; }
 .action:hover { background: var(--action-hover); border-color: var(--action-border); }
 .action.featured { border-color: var(--feature-border); background: var(--feature); }
@@ -206,8 +206,12 @@ dialog form > div { display: flex; justify-content: flex-end; gap: 8px; }
 #open-image { margin-top: 8px; width: 100%; }
 #image-dialog { width: fit-content; max-width: min(1020px, calc(100% - 28px)); }
 #image-preview { display: block; max-width: 100%; max-height: 67dvh; margin: 0 auto 16px; object-fit: contain; }
+#text-dialog { width: min(640px, calc(100% - 32px)); }
+#text-dialog label { display: block; margin-bottom: 6px; font-size: .875rem; font-weight: 650; }
+#source-text { display: block; width: 100%; max-height: 50dvh; margin-bottom: 16px; padding: 10px 12px; border: 1px solid var(--input-line); border-radius: 8px; color: var(--ink); background: var(--surface); resize: vertical; }
 @media (max-width: 830px) {
   .workspace { grid-template-columns: minmax(0, 1fr) 225px; }
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .action-end { display: none; }
 }
 @media (max-width: 650px) {
