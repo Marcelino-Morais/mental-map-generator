@@ -125,12 +125,15 @@ export function layout(root, context, style = DEFAULT_STYLE) {
 
   function prepare(node, depth, color) {
     const baseWidth = outline || (boards && !depth) ? 320 : node.image ? 282 : boards ? 246 : depth ? NODE_WIDTH : ROOT_WIDTH;
-    const width = Math.max(baseWidth, node.text.length > 300 ? 320 : node.text.length > 150 ? 240 : 0);
-    widthsByDepth[depth] = Math.max(widthsByDepth[depth] ?? 0, width);
+    const minimumWidth = Math.max(baseWidth, node.text.length > 300 ? 320 : node.text.length > 150 ? 240 : 0);
     const theme = depth ? PALETTE[node.color ?? color] : ROOT;
     context.font = nodeFont(!depth);
-    const rows = mathRows(displayText(node), width - 31, context, depth ? 14 : 17);
-    const lines = rows ? [] : wrap(displayText(node), width - 31, context);
+    const text = displayText(node);
+    const math = mathRows(text, minimumWidth - 31, context, depth ? 14 : 17);
+    const width = math ? math.width + 31 : minimumWidth;
+    widthsByDepth[depth] = Math.max(widthsByDepth[depth] ?? 0, width);
+    const rows = math?.rows;
+    const lines = rows ? [] : wrap(text, width - 31, context);
     const contentHeight = rows ? rows.reduce((sum, row) => sum + row.height, 0) : lines.length * 18;
     const textHeight = Math.max(depth ? 43 : 54, contentHeight + 20);
     const imageScale = node.image ? Math.min((width - 28) / node.image.width, 154 / node.image.height, 1) : 0;

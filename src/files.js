@@ -146,6 +146,7 @@ export async function exportPdf(root, diagram, { style, theme, background, palet
   context.fillStyle = background;
   context.fillRect(0, 0, diagram.width, diagram.height);
   context.lineWidth = 2;
+  const formulas = [];
   for (const edge of diagram.edges) {
     context.strokeStyle = edge.child.theme.accent;
     context.stroke(new Path2D(edgePath(edge)));
@@ -171,11 +172,7 @@ export async function exportPdf(root, diagram, { style, theme, background, palet
       for (const run of row.runs) {
         const x = left + 14 + run.x;
         if (run.markup) {
-          const image = new Image();
-          const svg = new XMLSerializer().serializeToString(formulaSvg(run, ink));
-          image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-          await image.decode();
-          context.drawImage(image, x, middle - run.height / 2, run.width, run.height);
+          formulas.push({ run, ink, x, y: middle - run.height / 2 });
         } else context.fillText(run.text, x, middle);
       }
       rowTop += row.height;
@@ -188,6 +185,24 @@ export async function exportPdf(root, diagram, { style, theme, background, palet
   const units = Math.min(.75, 12000 / Math.max(diagram.width, diagram.height));
   const page = pdf.addPage([diagram.width * units, diagram.height * units]);
   page.drawImage(image, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
+  const formulaCanvas = document.createElement('canvas');
+  const formulaContext = formulaCanvas.getContext('2d');
+  const serializer = new XMLSerializer();
+  for (const { run, ink, x, y } of formulas) {
+    const resolution = Math.min(3, 1800 / Math.max(run.width, run.height));
+    formulaCanvas.width = Math.ceil(run.width * resolution);
+    formulaCanvas.height = Math.ceil(run.height * resolution);
+    const svg = serializer.serializeToString(formulaSvg(run, ink, resolution));
+    const source = new Image();
+    source.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await source.decode();
+    formulaContext.drawImage(source, 0, 0, formulaCanvas.width, formulaCanvas.height);
+    const formula = await pdf.embedPng(formulaCanvas.toDataURL('image/png'));
+    page.drawImage(formula, {
+      x: x * units, y: page.getHeight() - (y + run.height) * units,
+      width: run.width * units, height: run.height * units
+    });
+  }
   for (const node of diagram.nodes) {
     if (!node.image) continue;
     const { src, width, height } = node.image;

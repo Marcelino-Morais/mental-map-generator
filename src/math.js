@@ -9,10 +9,16 @@ export async function loadFormulaRenderer() {
   ({ convert } = await import('./math-renderer.js'));
 }
 
-export function mathRows(text, width, context, fontSize) {
+export function mathRows(text, minimumWidth, context, fontSize) {
   if (!convert) return null;
-  const matches = [...text.matchAll(delimiters)];
-  if (!matches.length) return null;
+  const formulas = Array.from(text.matchAll(delimiters), match => {
+    const [, inline, block] = match;
+    const display = block !== undefined;
+    return { match, display, formula: convert(inline ?? block, display), size: Math.max(fontSize, display ? 21 : 17) };
+  });
+  if (!formulas.length) return null;
+  const preferredWidth = Math.ceil(Math.max(...formulas.map(({ formula, size }) => (formula?.width ?? 0) * size)));
+  const width = Math.max(minimumWidth, Math.min(600, preferredWidth));
   const rows = [];
   let row = { runs: [], width: 0, height: 18 };
   let gap = 0;
@@ -46,28 +52,27 @@ export function mathRows(text, width, context, fontSize) {
   }
 
   let cursor = 0;
-  for (const match of matches) {
-    const [source, inline, block] = match;
+  for (const { match, formula, display, size } of formulas) {
+    const [source] = match;
     const { index } = match;
     appendText(text.slice(cursor, index));
-    const formula = convert(inline ?? block, block !== undefined);
     if (formula) {
-      if (block !== undefined) nextRow();
-      const scale = Math.min(fontSize, width / formula.width);
+      if (display) nextRow();
+      const scale = Math.min(size, width / formula.width);
       append({ markup: formula.markup, width: formula.width * scale, height: formula.height * scale });
-      if (block !== undefined) nextRow();
+      if (display) nextRow();
     } else appendText(source);
     cursor = index + source.length;
   }
   appendText(text.slice(cursor));
   nextRow();
-  return rows;
+  return { width, rows };
 }
 
-export function formulaSvg(run, ink) {
+export function formulaSvg(run, ink, scale = 1) {
   const svg = new DOMParser().parseFromString(run.markup, 'image/svg+xml').documentElement;
-  svg.setAttribute('width', run.width);
-  svg.setAttribute('height', run.height);
+  svg.setAttribute('width', run.width * scale);
+  svg.setAttribute('height', run.height * scale);
   svg.setAttribute('aria-hidden', 'true');
   if (ink) svg.style.color = ink;
   return svg;
