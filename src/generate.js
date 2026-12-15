@@ -9,6 +9,8 @@ const heading = /^\s*(#{1,6})[ \t]+(.+?)\s*#*\s*$/;
 const bullet = /^([ \t]*)(?:[-+*•]|\d+[.)])\s+(.+)$/;
 const exerciseHeading = /^(?:exercício|questão)\s+\d+\b/iu;
 const exerciseItem = /(?:(?<=[.;:])\s+|\n[ \t]*)(?=(?:\([a-z]\)|[a-z]\))\s+)/iu;
+const timedHeading = /^\s*(?:#{1,6}\s+)?(\d+\s*[-–—]\s*\d+\s*min(?:utos)?)\s*[·:–—-]\s*(\S.*)$/iu;
+const shortLabel = /^([^.:\\]{1,70})[.:]\s+(.+)$/su;
 const segmenter = new Intl.Segmenter('pt-BR', { granularity: 'sentence' });
 
 export function topicChunks(text) {
@@ -59,6 +61,62 @@ function rankTopics(lines, count) {
     return { line, index, score: score / Math.sqrt(Math.max(5, group.size)) + 1 / (index + 2) };
   }).sort((a, b) => b.score - a.score);
   return ranked.slice(0, count).sort((a, b) => a.index - b.index).map(({ line }) => line);
+}
+
+function timedPlan(lines, fallbackTitle) {
+  const sections = lines.flatMap((line, index) => {
+    const match = line.match(timedHeading);
+    return match ? [{ index, title: `${match[1]} · ${match[2].trim()}` }] : [];
+  });
+  if (sections.length < 2) return null;
+
+  const intro = lines.slice(0, sections[0].index).filter(line => line.trim());
+  const [title, ...titleContinuation] = topicChunks(intro.shift()?.replace(/^#\s+/u, '') || fallbackTitle);
+  const reservedSections = sections.slice(0, MAX_NODES - 1).map(({ title: label }) => topic(topicChunks(label)[0]));
+  const root = topic(title, reservedSections);
+  let remaining = MAX_NODES - 1 - reservedSections.length;
+
+  function add(parent, text) {
+    const entries = topicChunks(text).slice(0, remaining).map(part => topic(part));
+    remaining -= entries.length;
+    parent.children.push(...entries);
+    return entries[0];
+  }
+
+  if (intro.length || titleContinuation.length) {
+    const notes = add(root, 'Introdução');
+    if (notes) add(notes, [...titleContinuation, ...intro].join('\n'));
+  }
+  for (const [number, section] of reservedSections.entries()) {
+    const body = lines.slice(sections[number].index + 1, sections[number + 1]?.index);
+    for (let index = 0; index < body.length && remaining; index++) {
+      const line = body[index].trim();
+      if (!line) continue;
+      if (line === '\\[') {
+        const end = body.findIndex((entry, position) => position > index && entry.trim() === '\\]');
+        if (end > index) {
+          add(section, body.slice(index, end + 1).join('\n'));
+          index = end;
+          continue;
+        }
+      }
+      if (/\S[^\t]*\t(?=\s*\S)/u.test(line)) {
+        const [label, ...values] = line.split('\t').map(cell => cell.trim());
+        if (index === 0 && /^(?:operação|tipo de questão|conceito|item)$/iu.test(label) &&
+            /^(?:como\b|fórmula\b|descrição\b|explicação\b)/iu.test(values[0])) continue;
+        const row = add(section, label);
+        if (row) add(row, values.join('\n'));
+        continue;
+      }
+      const item = (line.match(bullet)?.[2] ?? line).trim();
+      const match = item.match(shortLabel);
+      if (match) {
+        const entry = add(section, match[1]);
+        if (entry) add(entry, match[2]);
+      } else add(section, item);
+    }
+  }
+  return root;
 }
 
 function parseStructure(lines, title, figures) {
@@ -172,6 +230,10 @@ export function generateMap(text, filename, figures = new Map()) {
   const name = filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Material de estudo';
   if (!clean(lines.join(' '))) throw new Error('O arquivo não tem texto legível. Para PDF digitalizado, aplique OCR antes de importar.');
   const importedFigures = new Map([...figures].filter(([index]) => index < lines.length));
+  if (!importedFigures.size) {
+    const plan = timedPlan(lines, name);
+    if (plan) return plan;
+  }
   if (lines.some(line => heading.test(line) || bullet.test(line))) return parseStructure(lines, name, importedFigures);
   const details = sentences(lines.join('\n'));
   const limit = MAX_NODES - 1 - importedFigures.size;

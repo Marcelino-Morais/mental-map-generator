@@ -27,6 +27,7 @@ import workflow from 'lucide-static/icons/workflow.svg?raw';
 import { DEFAULT_STYLE, displayText, edgePath, example, indexTree, layout, MAP_STYLES, MAX_DEPTH, MAX_MAP_IMAGE_DATA, MAX_NODES, MAX_TOPIC_TEXT, nodeFont, PALETTE, topic, topicTextBoundary, topicTextLength, validateMap } from './map.js';
 import { exportPdf, importFile } from './files.js';
 import { generateMap, MAX_SOURCE_TEXT } from './generate.js';
+import { containsFormula, formulaSvg, loadFormulaRenderer } from './math.js';
 
 const icons = { boards, branch, cascade, chevron, download, expand, fileText, folder, github, minus, moon, mouse, network, outline, panel, plus, redo, shield, shrink, sun, trash, undo, upload, workflow };
 const $ = id => document.getElementById(id);
@@ -98,6 +99,7 @@ try {
 let selected = root.id;
 let indexed;
 let drawing;
+let formulasReady;
 let zoom = 1;
 let mousePoint;
 let gesture;
@@ -168,6 +170,11 @@ function svg(tag, attributes = {}) {
 
 function renderDiagram() {
   endGesture();
+  if (!formulasReady && [...indexed.values()].some(({ node }) => containsFormula(node.text))) {
+    formulasReady = loadFormulaRenderer().then(renderDiagram, () => {
+      toast('Não foi possível carregar a visualização das fórmulas.', true);
+    });
+  }
   drawing = layout(root, context, mapStyle);
   const sheet = document.createElement('div');
   sheet.className = 'sheet';
@@ -197,6 +204,18 @@ function renderDiagram() {
     const label = document.createElement('span');
     label.className = 'node-label';
     label.style.height = entry.textHeight + 'px';
+    for (const row of entry.rows ?? []) {
+      const caption = document.createElement('span');
+      caption.className = 'math-row';
+      caption.style.height = row.height + 'px';
+      for (const run of row.runs) {
+        const part = run.markup ? formulaSvg(run) : document.createElement('span');
+        if (run.text) part.textContent = run.text;
+        part.style.left = run.x + 'px';
+        caption.append(part);
+      }
+      label.append(caption);
+    }
     for (const line of entry.lines) {
       const caption = document.createElement('span');
       caption.textContent = line || '\u00a0';
@@ -862,10 +881,10 @@ $('export').addEventListener('click', async () => {
     return [element.dataset.id, { fill: colors.backgroundColor, border: colors.borderTopColor, ink: colors.color }];
   }));
   const savedMap = serializeMap();
-  const rendered = drawing;
   setBusy('Preparando PDF…');
   try {
-    const blob = await exportPdf(snapshot, rendered, { style, theme, background, palette });
+    await formulasReady;
+    const blob = await exportPdf(snapshot, drawing, { style, theme, background, palette });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

@@ -1,3 +1,5 @@
+import { mathRows } from './math.js';
+
 export const MAX_NODES = 180;
 export const MAX_DEPTH = 8;
 export const MAX_TOPIC_TEXT = 500;
@@ -127,8 +129,10 @@ export function layout(root, context, style = DEFAULT_STYLE) {
     widthsByDepth[depth] = Math.max(widthsByDepth[depth] ?? 0, width);
     const theme = depth ? PALETTE[node.color ?? color] : ROOT;
     context.font = nodeFont(!depth);
-    const lines = wrap(displayText(node), width - 31, context);
-    const textHeight = Math.max(depth ? 43 : 54, lines.length * 18 + 20);
+    const rows = mathRows(displayText(node), width - 31, context, depth ? 14 : 17);
+    const lines = rows ? [] : wrap(displayText(node), width - 31, context);
+    const contentHeight = rows ? rows.reduce((sum, row) => sum + row.height, 0) : lines.length * 18;
+    const textHeight = Math.max(depth ? 43 : 54, contentHeight + 20);
     const imageScale = node.image ? Math.min((width - 28) / node.image.width, 154 / node.image.height, 1) : 0;
     const image = node.image && { ...node.image, width: imageScale * node.image.width, height: imageScale * node.image.height };
     const height = textHeight + (image ? image.height + 12 : 0);
@@ -136,7 +140,7 @@ export function layout(root, context, style = DEFAULT_STYLE) {
       prepare(child, depth + 1, depth ? node.color ?? color : index % PALETTE.length));
     const rowSpan = Math.max(height, children.reduce((sum, item) => sum + item.rowSpan + ROW_GAP, -ROW_GAP));
     const columnSpan = Math.max(width, children.reduce((sum, item) => sum + item.columnSpan + COLUMN_GAP, -COLUMN_GAP));
-    return { node, width, height, textHeight, image, lines, theme, children, depth, rowSpan, columnSpan };
+    return { node, width, height, textHeight, contentHeight, image, lines, rows, theme, children, depth, rowSpan, columnSpan };
   }
 
   const columnStarts = [];

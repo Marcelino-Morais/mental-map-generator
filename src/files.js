@@ -4,6 +4,7 @@ import { extractPdfLines, pdfOutline } from './pdf-outline.js';
 import { insertPdfFigures, readPdfFigures, readPdfRegions } from './pdf-figures.js';
 import { generateSlideMap } from './slides.js';
 import { planStudyGuide } from './study-guide.js';
+import { formulaSvg } from './math.js';
 
 const ATTACHMENT = 'clareia-mapa.json';
 const MAX_FILE = 30 * 1024 * 1024;
@@ -164,6 +165,21 @@ export async function exportPdf(root, diagram, { style, theme, background, palet
     context.fillStyle = ink;
     context.textBaseline = 'middle';
     node.lines.forEach((line, index) => context.fillText(line, left + 14, top + node.textHeight / 2 + (index - (node.lines.length - 1) / 2) * 18));
+    let rowTop = top + (node.textHeight - node.contentHeight) / 2;
+    for (const row of node.rows ?? []) {
+      const middle = rowTop + row.height / 2;
+      for (const run of row.runs) {
+        const x = left + 14 + run.x;
+        if (run.markup) {
+          const image = new Image();
+          const svg = new XMLSerializer().serializeToString(formulaSvg(run, ink));
+          image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+          await image.decode();
+          context.drawImage(image, x, middle - run.height / 2, run.width, run.height);
+        } else context.fillText(run.text, x, middle);
+      }
+      rowTop += row.height;
+    }
   }
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('O navegador não conseguiu desenhar este mapa em PDF.');
